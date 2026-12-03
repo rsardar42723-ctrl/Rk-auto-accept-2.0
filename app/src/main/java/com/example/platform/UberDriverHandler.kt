@@ -21,12 +21,17 @@ class UberDriverHandler : PlatformAutomationHandler {
     listOf(
       "picking up",
       "head to",
+      "go to pickup",
       "navigate",
       "waybill",
       "cancel trip",
       "start uber",
-      "rider",
+      "start trip",
+      "start ride",
       "notify rider",
+      "call rider",
+      "message rider",
+      "contact rider",
       "end trip",
       "complete trip",
     )
@@ -34,12 +39,16 @@ class UberDriverHandler : PlatformAutomationHandler {
     listOf(
       "you're online",
       "finding trips",
+      "finding rides",
       "looking for trips",
+      "looking for rides",
       "trip completed",
+      "trip summary",
       "rate rider",
       "rate your rider",
       "trip ended",
       "go online",
+      "you're offline",
       "searching",
     )
   private val expiredCues =

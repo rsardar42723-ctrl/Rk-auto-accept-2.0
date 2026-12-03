@@ -112,24 +112,6 @@ data class FilterEvaluationResult(
   val passSummary: String,
 )
 
-enum class LogOutcome {
-  ACCEPTED_VERIFIED,
-  IGNORED_FILTER,
-  IGNORED_DUPLICATE,
-  UNVERIFIED_OR_EXPIRED,
-  SYSTEM_EVENT,
-}
-
-data class ActivityLogEntry(
-  val id: Long,
-  val timestampMs: Long,
-  val platform: PlatformType?,
-  val title: String,
-  val detail: String,
-  val outcome: LogOutcome,
-  val isSimulated: Boolean = false,
-)
-
 data class UiNodeSnapshot(
   val text: String? = null,
   val contentDescription: String? = null,

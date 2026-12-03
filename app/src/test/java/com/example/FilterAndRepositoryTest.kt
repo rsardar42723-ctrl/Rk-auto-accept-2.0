@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.RouteRepository
 import com.example.data.SettingsRepository
 import com.example.engine.DuplicateOfferGuard
 import com.example.engine.RideFilterEngine
@@ -143,5 +144,39 @@ class FilterAndRepositoryTest {
     repo.unlockActiveTrip()
     assertFalse(repo.isTripLockBlockingOffers())
     assertEquals(AutomationStatus.ACTIVE_MONITORING, repo.automationStatus.value)
+  }
+
+  @Test
+  fun `route repository tracks daily distance, filters GPS jitter, toggles cleanly, and resets on new day`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    var day = "2026-12-03"
+    val routeRepo = RouteRepository(context, dateProvider = { day })
+    routeRepo.resetTodayRoute()
+    routeRepo.setTrackingEnabled(true)
+    assertTrue(routeRepo.routeState.value.trackingEnabled)
+
+    // Initial anchor in Kolkata
+    assertTrue(routeRepo.recordLocationSample(22.5726, 88.3639, 10f, 5.0f, timestampMs = 1_000L))
+    // Inaccurate fix (>45m) must be ignored
+    assertFalse(routeRepo.recordLocationSample(22.5800, 88.3700, 95f, 2.0f, timestampMs = 6_000L))
+    // Tiny GPS drift (<10m) must be ignored
+    assertFalse(routeRepo.recordLocationSample(22.57262, 88.36392, 8f, 0.2f, timestampMs = 11_000L))
+    // Valid ~1.11km move north (~0.01 deg latitude)
+    assertTrue(routeRepo.recordLocationSample(22.5826, 88.3639, 8f, 8.0f, timestampMs = 130_000L))
+
+    val stateAfterMove = routeRepo.routeState.value
+    assertEquals(2, stateAfterMove.points.size)
+    assertTrue(stateAfterMove.totalDistanceKm in 1.05..1.18)
+
+    // Can toggle OFF anytime while keeping today's recorded km intact
+    routeRepo.setTrackingEnabled(false)
+    assertFalse(routeRepo.routeState.value.trackingEnabled)
+    assertTrue(routeRepo.routeState.value.totalDistanceKm > 1.0)
+
+    // Resets automatically when a new day starts (zero history carryover)
+    day = "2026-12-04"
+    val nextDayRepo = RouteRepository(context, dateProvider = { day })
+    assertEquals(0.0, nextDayRepo.routeState.value.totalDistanceKm, 0.001)
+    assertTrue(nextDayRepo.routeState.value.points.isEmpty())
   }
 }

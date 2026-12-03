@@ -57,6 +57,9 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("brand_title").assertIsDisplayed()
     composeTestRule.onNodeWithText("RK AUTO ACCEPT 2.0").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("voice_status_chip").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("version_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithText("TERMINAL ACTIVITY FEED").assertDoesNotExist()
 
     // Master switch toggles ON and OFF cleanly
     assertFalse(repo.masterEnabled.value)
@@ -92,10 +95,36 @@ class ExampleRobolectricTest {
       .performScrollToNode(hasTestTag("toggle_trip_completion_lock"))
     composeTestRule.onNodeWithTag("toggle_trip_completion_lock").assertIsDisplayed()
 
+    // Dashboard Travel Distance card & Route Map tab render cleanly
+    composeTestRule.onNodeWithTag("dashboard_list")
+      .performScrollToNode(hasTestTag("dashboard_distance_card"))
+    composeTestRule.onNodeWithTag("dashboard_total_km_text").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("nav_tab_route_map").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("route_map_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("route_map_canvas").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("toggle_route_tracking").assertIsDisplayed()
+
     // Filters tab works
     composeTestRule.onNodeWithTag("nav_tab_filters").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("input_min_fare").assertIsDisplayed()
     composeTestRule.onNodeWithTag("input_daily_target").performScrollTo().assertIsDisplayed()
+
+    // AI Control tab renders with RK AI branding, RK Voice wake card & Gemini API config banner
+    composeTestRule.onNodeWithTag("nav_tab_ai_control").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("ai_control_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithText("RK AI").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_api_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rk_voice_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("toggle_rk_voice").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_control_screen")
+      .performScrollToNode(hasTestTag("ai_api_notice"))
+    composeTestRule.onNodeWithTag("ai_api_notice").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("ai_control_screen")
+      .performScrollToNode(hasTestTag("toggle_ai_enabled"))
+    composeTestRule.onNodeWithTag("toggle_ai_enabled").assertIsDisplayed()
   }
 }

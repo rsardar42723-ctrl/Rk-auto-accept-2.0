@@ -21,6 +21,7 @@ object NotificationHelper {
   const val CHANNEL_STATUS = "rk_automation_status"
   const val CHANNEL_ALERTS = "rk_ride_alerts"
   const val NOTIFICATION_ID_FOREGROUND = 1001
+  const val NOTIFICATION_ID_ROUTE_TRACKING = 1002
   private const val NOTIFICATION_ID_RIDE_BASE = 2000
   private const val NOTIFICATION_ID_STATE = 3001
 
@@ -69,6 +70,24 @@ object NotificationHelper {
       .setSmallIcon(R.mipmap.ic_launcher)
       .setContentTitle("RK AUTO ACCEPT 2.0 • ACTIVE")
       .setContentText(statusText)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setContentIntent(contentIntent)
+      .build()
+  }
+
+  fun buildRouteTrackingNotification(
+    context: Context,
+    distanceKm: Double,
+  ): Notification {
+    ensureChannels(context)
+    val contentIntent = mainActivityPendingIntent(context)
+    val kmText = String.format(java.util.Locale.US, "%.2f km", distanceKm)
+    return NotificationCompat.Builder(context, CHANNEL_STATUS)
+      .setSmallIcon(R.mipmap.ic_launcher)
+      .setContentTitle("RK ROUTE TRACKER • $kmText TODAY")
+      .setContentText("Recording GPS route line and daily distance")
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setPriority(NotificationCompat.PRIORITY_LOW)

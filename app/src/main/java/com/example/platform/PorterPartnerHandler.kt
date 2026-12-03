@@ -11,8 +11,18 @@ class PorterPartnerHandler : PlatformAutomationHandler {
   override val supportedPackageNames: Set<String> = platform.packageNames
 
   private val offerCues =
-    listOf("accept order", "swipe to accept", "slide to accept", "pickup", "drop", "loading", "order")
-  private val buttonLabels = listOf("Accept Order", "Accept Trip", "Accept", "Accept & Start")
+    listOf(
+      "accept order",
+      "accept booking",
+      "swipe to accept",
+      "slide to accept",
+      "pickup",
+      "drop",
+      "loading",
+      "order",
+    )
+  private val buttonLabels =
+    listOf("Accept Order", "Accept Booking", "Accept Trip", "Accept", "Accept & Start", "Accept Now")
   private val sliderLabels =
     listOf("Swipe to Accept", "Slide to Accept", "Swipe right to accept", "Swipe to accept order", "Slide right")
   private val bookingKeywords =
@@ -20,12 +30,19 @@ class PorterPartnerHandler : PlatformAutomationHandler {
   private val activeRideCues =
     listOf(
       "reached pickup",
+      "arrived at pickup",
       "navigate to pickup",
+      "navigate",
       "customer details",
+      "pickup details",
+      "drop details",
       "start trip",
       "order accepted",
+      "verify otp",
+      "enter otp",
       "loading",
       "call sender",
+      "call receiver",
       "unloading",
       "collect cash",
     )
@@ -33,11 +50,16 @@ class PorterPartnerHandler : PlatformAutomationHandler {
     listOf(
       "available for orders",
       "searching for orders",
+      "waiting for orders",
+      "looking for orders",
       "order completed",
       "trip completed",
+      "trip ended",
       "delivered",
+      "on duty",
       "duty on",
       "you are online",
+      "you're online",
       "no active orders",
     )
   private val expiredCues =

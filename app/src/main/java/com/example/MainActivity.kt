@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +60,10 @@ import com.example.ui.AppTab
 import com.example.ui.MainViewModel
 import com.example.ui.components.CyberGridBackground
 import com.example.ui.components.PermissionPopupDialog
+import com.example.ui.screens.AiControlScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FiltersScreen
+import com.example.ui.screens.RouteMapScreen
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonGreenDim
 import com.example.ui.theme.ObsidianSurface
@@ -89,14 +93,19 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val automationStatus by viewModel.automationStatus.collectAsStateWithLifecycle()
   val filterConfig by viewModel.filterConfig.collectAsStateWithLifecycle()
   val dailyStats by viewModel.dailyStats.collectAsStateWithLifecycle()
+  val routeState by viewModel.routeState.collectAsStateWithLifecycle()
   val tripLockState by viewModel.tripLockState.collectAsStateWithLifecycle()
   val permissions by viewModel.permissions.collectAsStateWithLifecycle()
-  val activityLog by viewModel.activityLog.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
+  val aiEnabled by viewModel.aiEnabled.collectAsStateWithLifecycle()
+  val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
+  val voiceState by viewModel.voiceUiState.collectAsStateWithLifecycle()
 
   var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
   var showPermissionPopup by rememberSaveable { mutableStateOf(false) }
   var autoPopupHandledThisSession by rememberSaveable { mutableStateOf(false) }
+  var pendingEnableTracking by rememberSaveable { mutableStateOf(false) }
+  var pendingEnableVoice by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -109,6 +118,72 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
         )
       }
     }
+
+  val locationLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+      val granted =
+        results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+          results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+      viewModel.refreshPermissions()
+      if (granted && pendingEnableTracking) {
+        viewModel.setRouteTrackingEnabled(true)
+      }
+      pendingEnableTracking = false
+      scope.launch {
+        snackbarHostState.showSnackbar(
+          if (granted) "Location GPS ready" else "Location permission denied",
+        )
+      }
+    }
+
+  val requestLocationAndEnableTracking: (Boolean) -> Unit = { autoEnableAfterGrant ->
+    pendingEnableTracking = autoEnableAfterGrant
+    locationLauncher.launch(
+      arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+      ),
+    )
+  }
+
+  val handleToggleRouteTracking: (Boolean) -> Unit = { wantEnabled ->
+    if (wantEnabled) {
+      val started = viewModel.setRouteTrackingEnabled(true)
+      if (!started) {
+        requestLocationAndEnableTracking(true)
+      }
+    } else {
+      pendingEnableTracking = false
+      viewModel.setRouteTrackingEnabled(false)
+    }
+  }
+
+  val micLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      viewModel.refreshPermissions()
+      if (granted && pendingEnableVoice) {
+        viewModel.setVoiceEnabled(true)
+      }
+      pendingEnableVoice = false
+      scope.launch {
+        snackbarHostState.showSnackbar(
+          if (granted) "Mic ready — say 'RK' while app is open" else "Microphone permission denied",
+        )
+      }
+    }
+
+  val handleToggleVoice: (Boolean) -> Unit = { wantEnabled ->
+    if (wantEnabled) {
+      val started = viewModel.setVoiceEnabled(true)
+      if (!started) {
+        pendingEnableVoice = true
+        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+      }
+    } else {
+      pendingEnableVoice = false
+      viewModel.setVoiceEnabled(false)
+    }
+  }
 
   LaunchedEffect(Unit) {
     viewModel.refreshPermissions()
@@ -127,18 +202,30 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshPermissions()
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          viewModel.refreshPermissions()
+          viewModel.onAppForegroundChanged(true)
+        }
+        Lifecycle.Event.ON_PAUSE -> {
+          viewModel.onAppForegroundChanged(false)
+        }
+        else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    onDispose {
+      viewModel.onAppForegroundChanged(false)
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
 
   val tabIcon = { tab: AppTab ->
     when (tab) {
       AppTab.DASHBOARD -> Icons.Filled.Dashboard
+      AppTab.ROUTE_MAP -> Icons.Filled.Route
       AppTab.FILTERS -> Icons.Filled.Tune
+      AppTab.AI_CONTROL -> Icons.Filled.AutoAwesome
     }
   }
 
@@ -216,9 +303,10 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 status = automationStatus,
                 filterConfig = filterConfig,
                 dailyStats = dailyStats,
+                routeState = routeState,
                 tripLockState = tripLockState,
                 permissions = permissions,
-                activityLog = activityLog,
+                voiceState = voiceState,
                 lastError = lastError,
                 onToggleMaster = {
                   val turningOn = !masterEnabled
@@ -227,12 +315,28 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                     showPermissionPopup = true
                   }
                 },
+                onToggleVoice = { handleToggleVoice(!voiceState.enabled) },
                 onTogglePlatform = { viewModel.togglePlatform(it) },
                 onToggleTripCompletionLock = { viewModel.setTripCompletionLockEnabled(it) },
+                onToggleRouteTracking = handleToggleRouteTracking,
+                onOpenRouteMap = { currentTab = AppTab.ROUTE_MAP },
                 onUnlockTripManually = { viewModel.unlockTripManually() },
                 onOpenPermissionPopup = { showPermissionPopup = true },
                 onResetDailyStats = { viewModel.resetDailyStats() },
-                onClearLogs = { viewModel.clearLogs() },
+                modifier = contentModifier,
+              )
+
+            AppTab.ROUTE_MAP ->
+              RouteMapScreen(
+                routeState = routeState,
+                locationGranted = permissions.locationGranted,
+                onToggleTracking = handleToggleRouteTracking,
+                onRequestLocationPermission = { requestLocationAndEnableTracking(true) },
+                onResetRoute = {
+                  viewModel.resetTodayRoute()
+                  scope.launch { snackbarHostState.showSnackbar("Today's route reset to 0.00 km") }
+                },
+                onNavigateBack = { currentTab = AppTab.DASHBOARD },
                 modifier = contentModifier,
               )
 
@@ -241,6 +345,25 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 currentConfig = filterConfig,
                 onSaveConfig = { viewModel.saveFilterConfig(it) },
                 onShowFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                onNavigateBack = { currentTab = AppTab.DASHBOARD },
+                modifier = contentModifier,
+              )
+
+            AppTab.AI_CONTROL ->
+              AiControlScreen(
+                aiEnabled = aiEnabled,
+                aiApiConfigured = viewModel.isAiApiConfigured(),
+                uiState = aiUiState,
+                voiceState = voiceState,
+                microphoneGranted = permissions.microphoneGranted,
+                onToggleAiEnabled = { viewModel.setAiEnabled(it) },
+                onToggleVoice = handleToggleVoice,
+                onTestVoiceGreeting = { viewModel.speakTestGreeting() },
+                onRequestMicPermission = {
+                  pendingEnableVoice = true
+                  micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onSendCommand = { viewModel.sendAiCommand(it) },
                 onNavigateBack = { currentTab = AppTab.DASHBOARD },
                 modifier = contentModifier,
               )
@@ -257,6 +380,11 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
             viewModel.markNotificationsPrompted()
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
           }
+        },
+        onRequestLocationPermission = { requestLocationAndEnableTracking(false) },
+        onRequestMicPermission = {
+          pendingEnableVoice = false
+          micLauncher.launch(Manifest.permission.RECORD_AUDIO)
         },
         onDismiss = { showPermissionPopup = false },
       )

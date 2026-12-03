@@ -17,6 +17,8 @@ data class PermissionStatusSnapshot(
   val overlayGranted: Boolean,
   val notificationGranted: Boolean,
   val batteryOptimizationIgnored: Boolean,
+  val locationGranted: Boolean = false,
+  val microphoneGranted: Boolean = false,
 ) {
   val allCoreGranted: Boolean
     get() = accessibilityEnabled && overlayGranted && notificationGranted
@@ -30,6 +32,8 @@ object PermissionChecker {
       overlayGranted = isOverlayPermissionGranted(context),
       notificationGranted = isNotificationPermissionGranted(context),
       batteryOptimizationIgnored = isBatteryOptimizationIgnored(context),
+      locationGranted = isLocationPermissionGranted(context),
+      microphoneGranted = isMicrophonePermissionGranted(context),
     )
   }
 
@@ -67,6 +71,27 @@ object PermissionChecker {
     ) == PackageManager.PERMISSION_GRANTED
   }
 
+  fun isLocationPermissionGranted(context: Context): Boolean {
+    val fine =
+      ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+      ) == PackageManager.PERMISSION_GRANTED
+    val coarse =
+      ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+      ) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
+  }
+
+  fun isMicrophonePermissionGranted(context: Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
+  }
+
   fun isBatteryOptimizationIgnored(context: Context): Boolean {
     return try {
       val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
@@ -93,6 +118,15 @@ object PermissionChecker {
 
   fun openBatteryOptimizationSettings(context: Context) {
     launchSettingsIntent(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+  }
+
+  fun openAppDetailsSettings(context: Context) {
+    val intent =
+      Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
+      )
+    launchSettingsIntent(context, intent)
   }
 
   fun openAppNotificationSettings(context: Context) {

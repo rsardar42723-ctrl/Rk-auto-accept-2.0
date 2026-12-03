@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -64,8 +67,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ActiveTripLockState
 import com.example.model.AutomationStatus
+import com.example.model.DailyRouteState
 import com.example.model.DailyStats
 import com.example.model.PlatformType
+import java.util.Locale
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonGreen
@@ -208,6 +213,23 @@ fun MasterPowerSwitchCard(
                 else "Master automation is OFF. Tap to turn ON."
             },
       ) {
+        Box(
+          modifier =
+            Modifier.size(134.dp)
+              .blur(12.dp)
+              .background(
+                brush =
+                  Brush.radialGradient(
+                    colors =
+                      listOf(
+                        accentColor.copy(alpha = if (masterEnabled) 0.36f else 0.12f),
+                        Color.Transparent,
+                      ),
+                  ),
+                shape = CircleShape,
+              ),
+        )
+
         Canvas(modifier = Modifier.fillMaxSize()) {
           val radius = size.minDimension / 2f
           if (masterEnabled) {
@@ -241,12 +263,30 @@ fun MasterPowerSwitchCard(
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Icon(
-            imageVector = Icons.Filled.PowerSettingsNew,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier.size(40.dp),
-          )
+          Box(contentAlignment = Alignment.Center) {
+            Box(
+              modifier =
+                Modifier.size(54.dp)
+                  .blur(10.dp)
+                  .background(
+                    brush =
+                      Brush.radialGradient(
+                        colors =
+                          listOf(
+                            accentColor.copy(alpha = if (masterEnabled) 0.55f else 0.20f),
+                            Color.Transparent,
+                          ),
+                      ),
+                    shape = CircleShape,
+                  ),
+            )
+            Icon(
+              imageVector = Icons.Filled.PowerSettingsNew,
+              contentDescription = null,
+              tint = accentColor.copy(alpha = 0.88f),
+              modifier = Modifier.size(40.dp),
+            )
+          }
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = if (masterEnabled) "ON" else "OFF",
@@ -298,12 +338,20 @@ fun ActiveTripLockCard(
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Filled.LockClock,
-          contentDescription = null,
-          tint = CyberCyan,
-          modifier = Modifier.size(22.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+          Box(
+            modifier =
+              Modifier.size(30.dp)
+                .blur(8.dp)
+                .background(CyberCyan.copy(alpha = 0.35f), shape = CircleShape),
+          )
+          Icon(
+            imageVector = Icons.Filled.LockClock,
+            contentDescription = null,
+            tint = CyberCyan.copy(alpha = 0.90f),
+            modifier = Modifier.size(22.dp),
+          )
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
           text = "ACTIVE TRIP LOCKED",
@@ -373,13 +421,24 @@ fun TripCompletionLockToggleRow(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(
-        imageVector = Icons.Filled.LockClock,
-        contentDescription = null,
-        tint = if (enabled) CyberCyan else TextMuted,
-        modifier = Modifier.size(22.dp),
-      )
-      Spacer(modifier = Modifier.width(12.dp))
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
+        Box(
+          modifier =
+            Modifier.size(30.dp)
+              .blur(8.dp)
+              .background(
+                color = if (enabled) CyberCyan.copy(alpha = 0.32f) else TextMuted.copy(alpha = 0.14f),
+                shape = CircleShape,
+              ),
+        )
+        Icon(
+          imageVector = Icons.Filled.LockClock,
+          contentDescription = null,
+          tint = if (enabled) CyberCyan.copy(alpha = 0.88f) else TextMuted.copy(alpha = 0.80f),
+          modifier = Modifier.size(22.dp),
+        )
+      }
+      Spacer(modifier = Modifier.width(10.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = "Pause After 1 Accept (Trip Lock)",
@@ -561,18 +620,37 @@ fun PlatformModuleRow(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (enabled) NeonGreenDim else ObsidianVoid,
-        modifier = Modifier.size(40.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = icon,
-            contentDescription = platform.displayName,
-            tint = if (enabled) NeonGreen else TextMuted,
-            modifier = Modifier.size(22.dp),
-          )
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp)) {
+        Box(
+          modifier =
+            Modifier.size(42.dp)
+              .blur(9.dp)
+              .background(
+                brush =
+                  Brush.radialGradient(
+                    colors =
+                      listOf(
+                        if (enabled) NeonGreen.copy(alpha = 0.38f) else TextMuted.copy(alpha = 0.14f),
+                        Color.Transparent,
+                      ),
+                  ),
+                shape = RoundedCornerShape(12.dp),
+              ),
+        )
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = if (enabled) NeonGreenDim.copy(alpha = 0.45f) else ObsidianVoid.copy(alpha = 0.65f),
+          border = BorderStroke(1.dp, if (enabled) NeonGreen.copy(alpha = 0.35f) else TerminalDivider.copy(alpha = 0.5f)),
+          modifier = Modifier.size(40.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = icon,
+              contentDescription = platform.displayName,
+              tint = if (enabled) NeonGreen.copy(alpha = 0.88f) else TextMuted.copy(alpha = 0.80f),
+              modifier = Modifier.size(22.dp),
+            )
+          }
         }
       }
 
@@ -593,7 +671,7 @@ fun PlatformModuleRow(
             Icon(
               imageVector = Icons.Filled.CheckCircle,
               contentDescription = "Enabled",
-              tint = NeonGreen,
+              tint = NeonGreen.copy(alpha = 0.86f),
               modifier = Modifier.size(15.dp),
             )
           }
@@ -637,12 +715,20 @@ fun CyberSectionHeader(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Icon(
-        imageVector = Icons.Filled.Bolt,
-        contentDescription = null,
-        tint = NeonGreen,
-        modifier = Modifier.size(18.dp),
-      )
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+        Box(
+          modifier =
+            Modifier.size(22.dp)
+              .blur(7.dp)
+              .background(NeonGreen.copy(alpha = 0.35f), shape = CircleShape),
+        )
+        Icon(
+          imageVector = Icons.Filled.Bolt,
+          contentDescription = null,
+          tint = NeonGreen.copy(alpha = 0.88f),
+          modifier = Modifier.size(18.dp),
+        )
+      }
       Spacer(modifier = Modifier.width(6.dp))
       Column {
         Text(
@@ -670,6 +756,125 @@ fun CyberSectionHeader(
           color = NeonGreen,
           modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
+      }
+    }
+  }
+}
+
+@Composable
+fun TodayDistanceTelemetryCard(
+  routeState: DailyRouteState,
+  locationGranted: Boolean,
+  onToggleTracking: (Boolean) -> Unit,
+  onOpenRouteMap: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val accent = if (routeState.trackingEnabled) NeonGreen else CyberCyan
+  val kmText = String.format(Locale.US, "%.2f km", routeState.totalDistanceKm)
+
+  Card(
+    modifier = modifier.fillMaxWidth().testTag("dashboard_distance_card"),
+    shape = RoundedCornerShape(18.dp),
+    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+    border = BorderStroke(1.dp, accent.copy(alpha = if (routeState.trackingEnabled) 0.55f else 0.35f)),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+        Box(
+          modifier =
+            Modifier.size(44.dp)
+              .blur(9.dp)
+              .background(
+                brush =
+                  Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.38f), Color.Transparent),
+                  ),
+                shape = CircleShape,
+              ),
+        )
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = ObsidianCardElevated.copy(alpha = 0.72f),
+          border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+          modifier = Modifier.size(42.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.Route,
+              contentDescription = "Today's traveled distance",
+              tint = accent.copy(alpha = 0.88f),
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.width(12.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "TODAY'S TRAVEL DISTANCE",
+          style = MaterialTheme.typography.labelSmall,
+          color = TextMuted,
+        )
+        Text(
+          text = kmText,
+          style =
+            MaterialTheme.typography.titleLarge.copy(
+              shadow = Shadow(color = accent.copy(alpha = 0.45f), blurRadius = 12f),
+            ),
+          color = TextPrimary,
+          modifier = Modifier.testTag("dashboard_total_km_text"),
+        )
+        Text(
+          text =
+            when {
+              !locationGranted -> "GPS permission needed • Tap switch to allow"
+              routeState.trackingEnabled -> "Live GPS active • ${routeState.points.size} route pts"
+              else -> "Tracker paused • Turn ON anytime to record"
+            },
+          style = MaterialTheme.typography.labelSmall,
+          color = if (routeState.trackingEnabled) NeonGreen else TextSecondary,
+        )
+      }
+
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Switch(
+          checked = routeState.trackingEnabled,
+          onCheckedChange = onToggleTracking,
+          modifier = Modifier.testTag("toggle_dashboard_route_tracking"),
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = ObsidianVoid,
+              checkedTrackColor = NeonGreen,
+              uncheckedThumbColor = TextMuted,
+              uncheckedTrackColor = ObsidianVoid,
+              uncheckedBorderColor = TerminalDivider,
+            ),
+        )
+        Surface(
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .clickable(onClick = onOpenRouteMap)
+              .testTag("btn_view_route_map"),
+          shape = RoundedCornerShape(8.dp),
+          color = CyberCyan.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f)),
+        ) {
+          Text(
+            text = "MAP LINE",
+            style = MaterialTheme.typography.labelSmall,
+            color = CyberCyan,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
       }
     }
   }

@@ -176,8 +176,10 @@ class PlatformModulesTest {
     val uber = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
     val uberActive = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Picking up Rahul"), UiNodeSnapshot(text = "Navigate")))
     val uberIdle = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "You're online"), UiNodeSnapshot(text = "Finding trips")))
+    val uberRateRider = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Trip completed"), UiNodeSnapshot(text = "Rate your rider")))
     assertFalse(uber.isTripCompletedOrIdle(uberActive))
     assertTrue(uber.isTripCompletedOrIdle(uberIdle))
+    assertTrue(uber.isTripCompletedOrIdle(uberRateRider))
 
     val porter = PlatformHandlerRegistry.forPlatform(PlatformType.PORTER_PARTNER)
     val porterActive = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Order Accepted"), UiNodeSnapshot(text = "Navigate to Pickup")))

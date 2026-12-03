@@ -22,7 +22,6 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.data.SettingsRepository
 import com.example.model.AutomationStatus
-import com.example.model.LogOutcome
 import com.example.notify.NotificationHelper
 import com.example.util.PermissionChecker
 import kotlin.math.abs
@@ -66,12 +65,6 @@ class AutomationForegroundService : Service() {
     if (!stoppedByUser && repo.masterEnabled.value) {
       repo.setMasterEnabled(false)
       repo.updateStatus(AutomationStatus.ERROR, "Background service terminated by system")
-      repo.appendLog(
-        platform = null,
-        title = "Automation Interrupted",
-        detail = "Service stopped unexpectedly. Check battery optimization settings.",
-        outcome = LogOutcome.SYSTEM_EVENT,
-      )
       NotificationHelper.notifyAutomationStoppedOrFailed(
         context = this,
         title = "RK Automation Stopped",
@@ -117,12 +110,6 @@ class AutomationForegroundService : Service() {
   @SuppressLint("ClickableViewAccessibility")
   private fun showFloatingOverlayIfPermitted() {
     if (!PermissionChecker.isOverlayPermissionGranted(this)) {
-      SettingsRepository.getInstance(this).appendLog(
-        platform = null,
-        title = "Overlay Permission Missing",
-        detail = "Floating RK icon skipped because Display Over Other Apps is denied.",
-        outcome = LogOutcome.SYSTEM_EVENT,
-      )
       return
     }
     if (floatingRkView != null) return
@@ -209,20 +196,27 @@ class AutomationForegroundService : Service() {
 
   private fun createFloatingRkView(): View {
     val badgeBackground =
-      GradientDrawable().apply {
+      GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(
+          Color.parseColor("#8807160F"),
+          Color.parseColor("#6604100B"),
+        ),
+      ).apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#EA07110C"))
-        setStroke(dpToPx(2.5f), Color.parseColor("#00FF66"))
+        setStroke(dpToPx(2f), Color.parseColor("#7A00FF66"))
       }
 
     return TextView(this).apply {
       text = "RK"
       gravity = Gravity.CENTER
-      setTextColor(Color.parseColor("#00FF66"))
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+      alpha = 0.72f
+      setTextColor(Color.parseColor("#CC00FF66"))
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
       typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+      setShadowLayer(dpToPx(6f).toFloat(), 0f, 0f, Color.parseColor("#AA00FF66"))
       background = badgeBackground
-      elevation = dpToPx(10f).toFloat()
+      elevation = dpToPx(8f).toFloat()
       contentDescription = "RK Auto Accept floating button. Tap to open app."
     }
   }

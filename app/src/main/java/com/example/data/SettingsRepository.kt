@@ -3,10 +3,8 @@ package com.example.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.model.ActiveTripLockState
-import com.example.model.ActivityLogEntry
 import com.example.model.AutomationStatus
 import com.example.model.DailyStats
-import com.example.model.LogOutcome
 import com.example.model.PlatformType
 import com.example.model.RideFilterConfig
 import java.text.SimpleDateFormat
@@ -46,13 +44,8 @@ class SettingsRepository(
     )
   val automationStatus: StateFlow<AutomationStatus> = _automationStatus.asStateFlow()
 
-  private val _activityLog = MutableStateFlow<List<ActivityLogEntry>>(emptyList())
-  val activityLog: StateFlow<List<ActivityLogEntry>> = _activityLog.asStateFlow()
-
   private val _lastError = MutableStateFlow<String?>(null)
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
-
-  private var nextLogId = 1L
 
   private fun loadFilterConfig(): RideFilterConfig {
     val rawPlatforms =
@@ -229,36 +222,6 @@ class SettingsRepository(
   fun resetDailyStats() {
     val fresh = DailyStats(dateKey = dateProvider(), acceptedCount = 0, ignoredCount = 0, earnedInr = 0.0)
     persistStats(fresh)
-    appendLog(
-      platform = null,
-      title = "Daily Counters Reset",
-      detail = "Accepted ride counter and daily earnings cleared.",
-      outcome = LogOutcome.SYSTEM_EVENT,
-    )
-  }
-
-  fun appendLog(
-    platform: PlatformType?,
-    title: String,
-    detail: String,
-    outcome: LogOutcome,
-    isSimulated: Boolean = false,
-  ) {
-    val entry =
-      ActivityLogEntry(
-        id = nextLogId++,
-        timestampMs = System.currentTimeMillis(),
-        platform = platform,
-        title = title,
-        detail = detail,
-        outcome = outcome,
-        isSimulated = isSimulated,
-      )
-    _activityLog.value = (listOf(entry) + _activityLog.value).take(50)
-  }
-
-  fun clearLogs() {
-    _activityLog.value = emptyList()
   }
 
   fun hasPromptedNotifications(): Boolean = prefs.getBoolean(KEY_NOTIF_PROMPTED, false)
