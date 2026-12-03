@@ -12,7 +12,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,8 +31,11 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LockClock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.TwoWheeler
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.ActiveTripLockState
 import com.example.model.AutomationStatus
 import com.example.model.DailyStats
 import com.example.model.PlatformType
@@ -146,6 +150,7 @@ fun MasterPowerSwitchCard(
       targetValue =
         when {
           !masterEnabled -> TextMuted
+          status == AutomationStatus.TRIP_LOCKED -> CyberCyan
           status == AutomationStatus.PERMISSION_REQUIRED -> SignalAmber
           status == AutomationStatus.ERROR -> AlertCrimson
           else -> NeonGreen
@@ -245,7 +250,15 @@ fun MasterPowerSwitchCard(
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = if (masterEnabled) "ON" else "OFF",
-            style = MaterialTheme.typography.headlineSmall,
+            style =
+              MaterialTheme.typography.headlineSmall.copy(
+                shadow =
+                  if (masterEnabled) {
+                    Shadow(color = accentColor.copy(alpha = 0.65f), blurRadius = 16f)
+                  } else {
+                    Shadow.None
+                  },
+              ),
             color = accentColor,
           )
         }
@@ -255,13 +268,141 @@ fun MasterPowerSwitchCard(
 
       Text(
         text =
-          if (masterEnabled) {
-            "Floating RK icon armed • Tap RK anytime to return here"
-          } else {
-            "Tap core switch to arm accessibility monitor & floating RK badge"
+          when {
+            !masterEnabled -> "Tap core switch to arm accessibility monitor & floating RK badge"
+            status == AutomationStatus.TRIP_LOCKED ->
+              "1 ride accepted • Auto-accept paused until current trip finishes"
+            else -> "Floating RK icon armed • Tap RK anytime to return here"
           },
         style = MaterialTheme.typography.bodyMedium,
         color = TextSecondary,
+      )
+    }
+  }
+}
+
+@Composable
+fun ActiveTripLockCard(
+  lockState: ActiveTripLockState,
+  onUnlockTrip: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Card(
+    modifier = modifier.fillMaxWidth().testTag("active_trip_lock_card"),
+    shape = RoundedCornerShape(18.dp),
+    colors = CardDefaults.cardColors(containerColor = ObsidianCardElevated),
+    border = BorderStroke(1.2.dp, CyberCyan.copy(alpha = 0.7f)),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Filled.LockClock,
+          contentDescription = null,
+          tint = CyberCyan,
+          modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "ACTIVE TRIP LOCKED",
+          style =
+            MaterialTheme.typography.titleSmall.copy(
+              shadow = Shadow(color = CyberCyan.copy(alpha = 0.5f), blurRadius = 10f),
+            ),
+          color = CyberCyan,
+        )
+      }
+
+      Text(
+        text =
+          buildString {
+            append(lockState.platform?.displayName ?: "Driver App")
+            if (lockState.fareInr > 0.0) append(" • ₹${lockState.fareInr.roundToInt()}")
+            append(" in progress. New ride offers are paused until this trip finishes.")
+          },
+        style = MaterialTheme.typography.bodyMedium,
+        color = TextPrimary,
+      )
+
+      Button(
+        onClick = onUnlockTrip,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = CyberCyan,
+            contentColor = ObsidianVoid,
+          ),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_unlock_trip"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.PlayArrow,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = "TRIP FINISHED — RESUME AUTO ACCEPT",
+          style = MaterialTheme.typography.titleSmall,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun TripCompletionLockToggleRow(
+  enabled: Boolean,
+  onToggle: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(14.dp))
+        .clickable { onToggle(!enabled) }
+        .testTag("toggle_trip_completion_lock"),
+    shape = RoundedCornerShape(14.dp),
+    color = if (enabled) ObsidianCardElevated else ObsidianCard,
+    border = BorderStroke(1.dp, if (enabled) CyberCyan.copy(alpha = 0.55f) else TerminalDivider),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        imageVector = Icons.Filled.LockClock,
+        contentDescription = null,
+        tint = if (enabled) CyberCyan else TextMuted,
+        modifier = Modifier.size(22.dp),
+      )
+      Spacer(modifier = Modifier.width(12.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "Pause After 1 Accept (Trip Lock)",
+          style = MaterialTheme.typography.titleMedium,
+          color = TextPrimary,
+        )
+        Text(
+          text = "Holds in trip mode until trip finishes, then auto-resumes",
+          style = MaterialTheme.typography.bodyMedium,
+          color = TextMuted,
+        )
+      }
+      Switch(
+        checked = enabled,
+        onCheckedChange = onToggle,
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = ObsidianVoid,
+            checkedTrackColor = CyberCyan,
+            uncheckedThumbColor = TextMuted,
+            uncheckedTrackColor = ObsidianVoid,
+            uncheckedBorderColor = TerminalDivider,
+          ),
       )
     }
   }
@@ -328,7 +469,10 @@ fun DailyTargetTelemetryCard(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
           text = "₹${stats.earnedInr.roundToInt()} / ₹${dailyTargetInr.roundToInt()}",
-          style = MaterialTheme.typography.headlineSmall,
+          style =
+            MaterialTheme.typography.headlineSmall.copy(
+              shadow = Shadow(color = NeonGreen.copy(alpha = 0.35f), blurRadius = 10f),
+            ),
           color = TextPrimary,
           modifier = Modifier.testTag("daily_earnings_text"),
         )
@@ -388,13 +532,11 @@ fun PlatformModuleRow(
 ) {
   val icon =
     when (platform) {
-      PlatformType.RAPIDO_CAPTAIN -> Icons.Filled.TwoWheeler
       PlatformType.UBER_DRIVER -> Icons.Filled.DirectionsCar
       PlatformType.PORTER_PARTNER -> Icons.Filled.LocalShipping
     }
   val capabilityText =
     when (platform) {
-      PlatformType.RAPIDO_CAPTAIN -> "Tap Accept & Slide-to-Accept • Bike / Auto / Parcel"
       PlatformType.UBER_DRIVER -> "Standard Accept & Trip Radar Match • Verified Screen"
       PlatformType.PORTER_PARTNER -> "Accept Order & Swipe Slider • 2W / 3W / Mini Truck"
     }
@@ -441,7 +583,7 @@ fun PlatformModuleRow(
           Text(
             text = platform.displayName,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = if (enabled) TextPrimary else TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -503,7 +645,14 @@ fun CyberSectionHeader(
       )
       Spacer(modifier = Modifier.width(6.dp))
       Column {
-        Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Text(
+          text = title,
+          style =
+            MaterialTheme.typography.titleSmall.copy(
+              shadow = Shadow(color = NeonGreen.copy(alpha = 0.25f), blurRadius = 8f),
+            ),
+          color = TextPrimary,
+        )
         if (subtitle != null) {
           Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMuted)
         }

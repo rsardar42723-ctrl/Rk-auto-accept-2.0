@@ -29,17 +29,13 @@ class RideFilterEngine {
     }
 
     val pickupKm = offer.pickupDistanceKm
-    if (pickupKm == null) {
-      failures += "Pickup distance unreadable"
-    } else if (pickupKm > config.maxPickupDistanceKm) {
+    if (pickupKm != null && pickupKm > config.maxPickupDistanceKm) {
       failures += "Pickup ${formatNum(pickupKm)} km > max ${formatNum(config.maxPickupDistanceKm)} km"
     }
 
     val tripKm = offer.tripDistanceKm
     val earningPerKm = offer.earningPerKm
-    if (tripKm == null || tripKm <= 0.0) {
-      failures += "Trip distance unreadable"
-    } else {
+    if (tripKm != null && tripKm > 0.0) {
       if (tripKm > config.maxTripDistanceKm) {
         failures += "Trip ${formatNum(tripKm)} km > max ${formatNum(config.maxTripDistanceKm)} km"
       }

@@ -10,11 +10,13 @@ class UberDriverHandler : PlatformAutomationHandler {
   override val platform: PlatformType = PlatformType.UBER_DRIVER
   override val supportedPackageNames: Set<String> = platform.packageNames
 
-  private val offerCues = listOf("accept", "match", "trip radar", "pickup", "drop-off", "min")
-  private val buttonLabels = listOf("Accept", "Accept trip")
-  private val matchLabels = listOf("Match", "Tap to match")
+  private val offerCues =
+    listOf("accept", "match", "trip radar", "pickup", "drop-off", "min", "away", "exclusive", "uber")
+  private val buttonLabels =
+    listOf("Accept", "Accept trip", "Accept Ride", "Tap to accept", "Accept delivery")
+  private val matchLabels = listOf("Match", "Tap to match", "Confirm match")
   private val bookingKeywords =
-    listOf("Trip Radar", "UberGo", "Premier", "UberAuto", "Uber Moto", "Moto", "Auto", "Package", "XL")
+    listOf("Trip Radar", "UberGo", "Premier", "UberAuto", "Uber Moto", "Moto", "Auto", "Package", "Connect", "XL")
   private val activeRideCues =
     listOf(
       "picking up",
@@ -25,6 +27,20 @@ class UberDriverHandler : PlatformAutomationHandler {
       "start uber",
       "rider",
       "notify rider",
+      "end trip",
+      "complete trip",
+    )
+  private val idleOrCompletedCues =
+    listOf(
+      "you're online",
+      "finding trips",
+      "looking for trips",
+      "trip completed",
+      "rate rider",
+      "rate your rider",
+      "trip ended",
+      "go online",
+      "searching",
     )
   private val expiredCues =
     listOf(
@@ -86,5 +102,13 @@ class UberDriverHandler : PlatformAutomationHandler {
       stillHasAction -> AcceptanceVerification.OfferStillActive
       else -> AcceptanceVerification.UnknownScreen("Uber offer dismissed without confirmed pickup state")
     }
+  }
+
+  override fun isTripCompletedOrIdle(root: UiNodeSnapshot): Boolean {
+    val lines = root.allVisibleTexts()
+    if (lines.isEmpty() || findAcceptAction(root) != null) return false
+    val hasActiveRide = PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null
+    if (hasActiveRide) return false
+    return PlatformParsingUtils.containsAnyCue(lines, idleOrCompletedCues) != null
   }
 }

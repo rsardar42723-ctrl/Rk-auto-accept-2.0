@@ -62,7 +62,7 @@ object NotificationHelper {
       when {
         !accessibilityReady -> "Armed • Enable Accessibility Service to scan offers"
         !overlayReady -> "Armed • Overlay permission missing (floating RK hidden)"
-        else -> "Armed • Monitoring Rapido, Uber & Porter"
+        else -> "Armed • Monitoring Uber & Porter"
       }
 
     return NotificationCompat.Builder(context, CHANNEL_STATUS)

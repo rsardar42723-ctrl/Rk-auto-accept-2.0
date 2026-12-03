@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.SettingsRepository
 import com.example.engine.DuplicateOfferGuard
 import com.example.engine.RideFilterEngine
+import com.example.model.AutomationStatus
 import com.example.model.DailyStats
 import com.example.model.PlatformType
 import com.example.model.RideFilterConfig
@@ -30,11 +31,11 @@ class FilterAndRepositoryTest {
 
     val validOffer =
       RideOffer(
-        platform = PlatformType.RAPIDO_CAPTAIN,
+        platform = PlatformType.UBER_DRIVER,
         fareInr = 120.0,
         pickupDistanceKm = 2.0,
         tripDistanceKm = 8.0,
-        bookingType = "Bike",
+        bookingType = "UberGo",
         rawSummary = "Valid",
       )
     val pass = filterEngine.evaluate(validOffer, config, stats)
@@ -50,11 +51,22 @@ class FilterAndRepositoryTest {
     val longTrip = validOffer.copy(fareInr = 350.0, tripDistanceKm = 32.0)
     assertFalse(filterEngine.evaluate(longTrip, config, stats).matched)
 
-    val lowRatePerKm = validOffer.copy(fareInr = 90.0, tripDistanceKm = 12.0) // 7.5/km < 10/km
+    val lowRatePerKm = validOffer.copy(fareInr = 90.0, tripDistanceKm = 12.0)
     assertFalse(filterEngine.evaluate(lowRatePerKm, config, stats).matched)
 
-    val disabledPlatformConfig = config.copy(enabledPlatforms = setOf(PlatformType.UBER_DRIVER))
+    val disabledPlatformConfig = config.copy(enabledPlatforms = setOf(PlatformType.PORTER_PARTNER))
     assertFalse(filterEngine.evaluate(validOffer, disabledPlatformConfig, stats).matched)
+
+    val timeOnlyUberOffer =
+      RideOffer(
+        platform = PlatformType.UBER_DRIVER,
+        fareInr = 160.0,
+        pickupDistanceKm = 1.4,
+        tripDistanceKm = null,
+        bookingType = "UberGo",
+        rawSummary = "4 mins (1.4 km) away | 18 mins",
+      )
+    assertTrue(filterEngine.evaluate(timeOnlyUberOffer, config, stats).matched)
   }
 
   @Test
@@ -72,15 +84,12 @@ class FilterAndRepositoryTest {
       )
 
     assertTrue(guard.tryAcquire(offer))
-    // In-flight should block
     assertFalse(guard.tryAcquire(offer))
     guard.releaseInFlight(offer)
 
-    // Still inside 15s cooldown -> blocked
     fakeClock += 5_000L
     assertFalse(guard.tryAcquire(offer))
 
-    // Past cooldown -> allowed again
     fakeClock += 12_000L
     assertTrue(guard.tryAcquire(offer))
   }
@@ -100,6 +109,7 @@ class FilterAndRepositoryTest {
         acceptDelayMs = 900L,
         soundAlertEnabled = false,
         stopOnDailyTarget = true,
+        tripCompletionLockEnabled = true,
         enabledPlatforms = setOf(PlatformType.UBER_DRIVER, PlatformType.PORTER_PARTNER),
       )
     repo1.saveFilterConfig(custom)
@@ -111,10 +121,27 @@ class FilterAndRepositoryTest {
     assertEquals(1, repo2.dailyStats.value.acceptedCount)
     assertEquals(180.0, repo2.dailyStats.value.earnedInr, 0.01)
 
-    // Next calendar day resets daily counters automatically
     day = "2026-12-04"
     val repoNextDay = SettingsRepository(context, dateProvider = { day })
     assertEquals(0, repoNextDay.dailyStats.value.acceptedCount)
     assertEquals(0.0, repoNextDay.dailyStats.value.earnedInr, 0.01)
+  }
+
+  @Test
+  fun `trip completion lock pauses after one accept until unlocked`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = SettingsRepository(context)
+    repo.setMasterEnabled(true)
+    repo.setTripCompletionLockEnabled(true)
+    assertFalse(repo.isTripLockBlockingOffers())
+
+    repo.lockActiveTrip(PlatformType.UBER_DRIVER, 220.0)
+    assertTrue(repo.isTripLockBlockingOffers())
+    assertEquals(AutomationStatus.TRIP_LOCKED, repo.automationStatus.value)
+    assertEquals(PlatformType.UBER_DRIVER, repo.tripLockState.value.platform)
+
+    repo.unlockActiveTrip()
+    assertFalse(repo.isTripLockBlockingOffers())
+    assertEquals(AutomationStatus.ACTIVE_MONITORING, repo.automationStatus.value)
   }
 }

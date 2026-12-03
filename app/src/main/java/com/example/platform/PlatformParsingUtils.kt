@@ -8,6 +8,8 @@ import java.util.Locale
 internal object PlatformParsingUtils {
   private val fareRegex =
     Regex("""(?:₹|rs\.?|inr)\s*(\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE)
+  private val trailingFareRegex =
+    Regex("""(\d+(?:[.,]\d{1,2})?)\s*(?:₹|rs\.?|inr)\b""", RegexOption.IGNORE_CASE)
   private val kmRegex =
     Regex("""(\d+(?:\.\d{1,2})?)\s*km\b""", RegexOption.IGNORE_CASE)
   private val meterRegex =
@@ -15,11 +17,18 @@ internal object PlatformParsingUtils {
 
   fun extractFareInr(lines: List<String>): Double? {
     val candidates = mutableListOf<Double>()
-    for (line in lines) {
+    val expanded = expandAdjacentTokens(lines)
+    for (line in expanded) {
       val lower = line.lowercase(Locale.US)
       // Avoid confusing per-km rate strings like "₹12/km" with total offer fare
       if (lower.contains("/km") || lower.contains("per km")) continue
       fareRegex.findAll(line).forEach { match ->
+        val raw = match.groupValues[1].replace(",", "")
+        raw.toDoubleOrNull()?.let { value ->
+          if (value > 0.0) candidates.add(value)
+        }
+      }
+      trailingFareRegex.findAll(line).forEach { match ->
         val raw = match.groupValues[1].replace(",", "")
         raw.toDoubleOrNull()?.let { value ->
           if (value > 0.0) candidates.add(value)
@@ -42,7 +51,7 @@ internal object PlatformParsingUtils {
 
   fun extractAllDistancesKm(lines: List<String>): List<Double> {
     val found = mutableListOf<Double>()
-    for (line in lines) {
+    for (line in expandAdjacentTokens(lines)) {
       kmRegex.findAll(line).forEach { match ->
         match.groupValues[1].toDoubleOrNull()?.let { found.add(it) }
       }
@@ -59,7 +68,7 @@ internal object PlatformParsingUtils {
     var pickupKm: Double? = null
     var tripKm: Double? = null
 
-    for (line in lines) {
+    for (line in expandAdjacentTokens(lines)) {
       val lower = line.lowercase(Locale.US)
       val dist = extractDistanceKmFromText(line) ?: continue
       when {
@@ -109,25 +118,29 @@ internal object PlatformParsingUtils {
     sliderLabels: List<String>,
     matchLabels: List<String> = emptyList(),
   ): AcceptActionTarget? {
-    val nodes = root.allNodes()
+    val nodesWithAncestors = root.allNodesWithAncestors()
 
     // 1. Check Match buttons (e.g. Uber Trip Radar)
-    for (node in nodes) {
+    for ((node, ancestors) in nodesWithAncestors) {
       val label = nodeLabel(node) ?: continue
       if (matchLabels.any { label.equals(it, ignoreCase = true) || label.contains(it, ignoreCase = true) }) {
-        if (!node.isEnabled) {
+        val clickableAncestor = ancestors.lastOrNull { it.isClickable }
+        val effectiveNode = clickableAncestor ?: node
+        if (!node.isEnabled || !effectiveNode.isEnabled) {
           return AcceptActionTarget.PendingDelayed("Match button \"$label\" is temporarily disabled")
         }
+        val targetBounds =
+          if (!effectiveNode.bounds.isEmpty) effectiveNode.bounds else node.bounds
         return AcceptActionTarget.ClickNode(
-          bounds = Rect(node.bounds),
+          bounds = Rect(targetBounds),
           label = label,
           isMatchButton = true,
         )
       }
     }
 
-    // 2. Check Slider controls (SeekBar or slide/swipe text)
-    for (node in nodes) {
+    // 2. Check Slider controls (SeekBar or slide/swipe text inside slider track container)
+    for ((node, ancestors) in nodesWithAncestors) {
       val label = nodeLabel(node).orEmpty()
       val isSeekBar = node.className?.contains("SeekBar", ignoreCase = true) == true
       val isSliderText = sliderLabels.any { label.contains(it, ignoreCase = true) }
@@ -135,35 +148,43 @@ internal object PlatformParsingUtils {
         if (!node.isEnabled) {
           return AcceptActionTarget.PendingDelayed("Slider \"$label\" is not enabled yet")
         }
-        val b = node.bounds
-        val width = (b.right - b.left).coerceAtLeast(200)
-        val startX = b.left + width * 0.12f
-        val endX = b.left + width * 0.88f
-        val centerY = if (b.height() > 0) (b.top + b.bottom) / 2f else 1500f
+        val trackBounds = resolveSliderTrackBounds(node, ancestors)
+        val width = (trackBounds.right - trackBounds.left).coerceAtLeast(240)
+        val startX = trackBounds.left + width * 0.12f
+        val endX = trackBounds.left + width * 0.90f
+        val centerY = if (trackBounds.height() > 0) (trackBounds.top + trackBounds.bottom) / 2f else 1500f
         return AcceptActionTarget.SlideGesture(
           startX = startX,
           startY = centerY,
           endX = endX,
           endY = centerY,
-          durationMs = 340L,
+          durationMs = 360L,
           label = label.ifBlank { "Slide to Accept" },
         )
       }
     }
 
-    // 3. Check standard Accept buttons
-    for (node in nodes) {
+    // 3. Check standard Accept buttons (supports TextView inside clickable container or Compose nodes)
+    for ((node, ancestors) in nodesWithAncestors) {
       val label = nodeLabel(node) ?: continue
       val matches = buttonLabels.any { target ->
         label.equals(target, ignoreCase = true) ||
           (label.contains(target, ignoreCase = true) && !label.contains("slide", ignoreCase = true) && !label.contains("swipe", ignoreCase = true))
       }
-      if (matches && (node.isClickable || node.className?.contains("Button", ignoreCase = true) == true)) {
-        if (!node.isEnabled) {
+      if (!matches) continue
+
+      val clickableAncestor = ancestors.lastOrNull { it.isClickable }
+      val isButtonClass = node.className?.contains("Button", ignoreCase = true) == true
+      val hasTappableBounds = !node.bounds.isEmpty && node.bounds.width() > 20 && node.bounds.height() > 20
+      if (node.isClickable || isButtonClass || clickableAncestor != null || hasTappableBounds) {
+        val effectiveNode = clickableAncestor ?: node
+        if (!node.isEnabled || !effectiveNode.isEnabled) {
           return AcceptActionTarget.PendingDelayed("Button \"$label\" is temporarily disabled")
         }
+        val targetBounds =
+          if (!effectiveNode.bounds.isEmpty) effectiveNode.bounds else node.bounds
         return AcceptActionTarget.ClickNode(
-          bounds = Rect(node.bounds),
+          bounds = Rect(targetBounds),
           label = label,
           isMatchButton = false,
         )
@@ -171,6 +192,34 @@ internal object PlatformParsingUtils {
     }
 
     return null
+  }
+
+  private fun resolveSliderTrackBounds(
+    node: UiNodeSnapshot,
+    ancestors: List<UiNodeSnapshot>,
+  ): Rect {
+    // Prefer the direct SeekBar / wide slider track container over a narrow inner label TextView
+    val wideAncestor =
+      ancestors.lastOrNull { ancestor ->
+        !ancestor.bounds.isEmpty &&
+          ancestor.bounds.width() >= (node.bounds.width().coerceAtLeast(1) + 120) &&
+          ancestor.bounds.height() in 40..320
+      }
+    return when {
+      node.className?.contains("SeekBar", ignoreCase = true) == true && !node.bounds.isEmpty -> node.bounds
+      wideAncestor != null -> wideAncestor.bounds
+      else -> node.bounds
+    }
+  }
+
+  private fun expandAdjacentTokens(lines: List<String>): List<String> {
+    if (lines.size < 2) return lines
+    val out = ArrayList<String>(lines.size * 2)
+    out.addAll(lines)
+    for (i in 0 until lines.size - 1) {
+      out.add("${lines[i]} ${lines[i + 1]}")
+    }
+    return out
   }
 
   fun containsAnyCue(texts: List<String>, cues: List<String>): String? {

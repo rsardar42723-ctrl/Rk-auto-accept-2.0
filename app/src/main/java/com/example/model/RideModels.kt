@@ -8,20 +8,21 @@ enum class PlatformType(
   val shortTag: String,
   val packageNames: Set<String>,
 ) {
-  RAPIDO_CAPTAIN(
-    displayName = "Rapido Captain",
-    shortTag = "RAPIDO",
-    packageNames = setOf("com.rapido.captain", "com.rapido.captain.beta"),
-  ),
   UBER_DRIVER(
     displayName = "Uber Driver",
     shortTag = "UBER",
-    packageNames = setOf("com.ubercab.driver"),
+    packageNames = setOf("com.ubercab.driver", "com.ubercab.driver.lite"),
   ),
   PORTER_PARTNER(
     displayName = "Porter Partner",
     shortTag = "PORTER",
-    packageNames = setOf("com.theporter.android.driverapp", "com.porter.driver"),
+    packageNames =
+      setOf(
+        "com.theporter.android.driverapp",
+        "com.porter.driver",
+        "com.porter.partner",
+        "in.porter.partner",
+      ),
   );
 
   companion object {
@@ -41,6 +42,7 @@ data class RideFilterConfig(
   val acceptDelayMs: Long = DEFAULT_ACCEPT_DELAY_MS,
   val soundAlertEnabled: Boolean = true,
   val stopOnDailyTarget: Boolean = false,
+  val tripCompletionLockEnabled: Boolean = true,
   val enabledPlatforms: Set<PlatformType> = PlatformType.entries.toSet(),
 ) {
   companion object {
@@ -60,11 +62,19 @@ data class DailyStats(
   val earnedInr: Double = 0.0,
 )
 
+data class ActiveTripLockState(
+  val active: Boolean = false,
+  val platform: PlatformType? = null,
+  val fareInr: Double = 0.0,
+  val lockedAtMs: Long = 0L,
+)
+
 enum class AutomationStatus(val label: String) {
   STANDBY("STANDBY"),
   ACTIVE_MONITORING("ACTIVE • MONITORING"),
   EVALUATING_OFFER("EVALUATING OFFER"),
   VERIFYING_ACCEPTANCE("VERIFYING SCREEN"),
+  TRIP_LOCKED("IN TRIP • PAUSED"),
   PERMISSION_REQUIRED("PERMISSION REQUIRED"),
   TARGET_REACHED("DAILY TARGET REACHED"),
   ERROR("AUTOMATION ERROR"),
@@ -136,6 +146,12 @@ data class UiNodeSnapshot(
     return result
   }
 
+  fun allNodesWithAncestors(): List<Pair<UiNodeSnapshot, List<UiNodeSnapshot>>> {
+    val result = ArrayList<Pair<UiNodeSnapshot, List<UiNodeSnapshot>>>()
+    collectWithAncestors(this, emptyList(), result)
+    return result
+  }
+
   fun allVisibleTexts(): List<String> {
     return allNodes()
       .flatMap { listOfNotNull(it.text?.trim(), it.contentDescription?.trim()) }
@@ -146,6 +162,18 @@ data class UiNodeSnapshot(
     out.add(node)
     for (child in node.children) {
       collect(child, out)
+    }
+  }
+
+  private fun collectWithAncestors(
+    node: UiNodeSnapshot,
+    ancestors: List<UiNodeSnapshot>,
+    out: MutableList<Pair<UiNodeSnapshot, List<UiNodeSnapshot>>>,
+  ) {
+    out.add(node to ancestors)
+    val nextAncestors = ancestors + node
+    for (child in node.children) {
+      collectWithAncestors(child, nextAncestors, out)
     }
   }
 }

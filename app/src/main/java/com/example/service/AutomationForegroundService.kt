@@ -106,7 +106,6 @@ class AutomationForegroundService : Service() {
         )
       }
     } catch (_: Throwable) {
-      // Fallback for edge cases where foreground start is restricted
       NotificationHelper.notifyAutomationStoppedOrFailed(
         context = this,
         title = "Automation Service Warning",

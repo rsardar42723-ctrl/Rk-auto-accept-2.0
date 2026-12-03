@@ -10,9 +10,11 @@ class PorterPartnerHandler : PlatformAutomationHandler {
   override val platform: PlatformType = PlatformType.PORTER_PARTNER
   override val supportedPackageNames: Set<String> = platform.packageNames
 
-  private val offerCues = listOf("accept order", "swipe to accept", "slide to accept", "pickup", "drop")
-  private val buttonLabels = listOf("Accept Order", "Accept Trip", "Accept")
-  private val sliderLabels = listOf("Swipe to Accept", "Slide to Accept", "Swipe right to accept")
+  private val offerCues =
+    listOf("accept order", "swipe to accept", "slide to accept", "pickup", "drop", "loading", "order")
+  private val buttonLabels = listOf("Accept Order", "Accept Trip", "Accept", "Accept & Start")
+  private val sliderLabels =
+    listOf("Swipe to Accept", "Slide to Accept", "Swipe right to accept", "Swipe to accept order", "Slide right")
   private val bookingKeywords =
     listOf("2 Wheeler", "3 Wheeler", "Mini Truck", "Tata Ace", "Pickup 8ft", "Eeco", "Champion")
   private val activeRideCues =
@@ -24,6 +26,19 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       "order accepted",
       "loading",
       "call sender",
+      "unloading",
+      "collect cash",
+    )
+  private val idleOrCompletedCues =
+    listOf(
+      "available for orders",
+      "searching for orders",
+      "order completed",
+      "trip completed",
+      "delivered",
+      "duty on",
+      "you are online",
+      "no active orders",
     )
   private val expiredCues =
     listOf(
@@ -83,5 +98,13 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       stillHasAction -> AcceptanceVerification.OfferStillActive
       else -> AcceptanceVerification.UnknownScreen("Porter screen closed without active order confirmation")
     }
+  }
+
+  override fun isTripCompletedOrIdle(root: UiNodeSnapshot): Boolean {
+    val lines = root.allVisibleTexts()
+    if (lines.isEmpty() || findAcceptAction(root) != null) return false
+    val hasActiveOrder = PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null
+    if (hasActiveOrder) return false
+    return PlatformParsingUtils.containsAnyCue(lines, idleOrCompletedCues) != null
   }
 }

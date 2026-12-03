@@ -29,22 +29,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.ActiveTripLockState
 import com.example.model.ActivityLogEntry
 import com.example.model.AutomationStatus
 import com.example.model.DailyStats
 import com.example.model.LogOutcome
 import com.example.model.PlatformType
 import com.example.model.RideFilterConfig
+import com.example.ui.components.ActiveTripLockCard
 import com.example.ui.components.CyberSectionHeader
 import com.example.ui.components.DailyTargetTelemetryCard
 import com.example.ui.components.MasterPowerSwitchCard
 import com.example.ui.components.PlatformModuleRow
+import com.example.ui.components.TripCompletionLockToggleRow
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonGreen
@@ -66,19 +72,21 @@ fun DashboardScreen(
   status: AutomationStatus,
   filterConfig: RideFilterConfig,
   dailyStats: DailyStats,
+  tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
   activityLog: List<ActivityLogEntry>,
   lastError: String?,
   onToggleMaster: () -> Unit,
   onTogglePlatform: (PlatformType) -> Unit,
-  onOpenPermissions: () -> Unit,
-  onOpenSimulator: () -> Unit,
+  onToggleTripCompletionLock: (Boolean) -> Unit,
+  onUnlockTripManually: () -> Unit,
+  onOpenPermissionPopup: () -> Unit,
   onResetDailyStats: () -> Unit,
   onClearLogs: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   LazyColumn(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().testTag("dashboard_list"),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
@@ -91,12 +99,15 @@ fun DashboardScreen(
         Column {
           Text(
             text = "RK AUTO ACCEPT 2.0",
-            style = MaterialTheme.typography.displaySmall,
-            color = NeonGreen,
+            style =
+              MaterialTheme.typography.displaySmall.copy(
+                brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
+                shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
+              ),
             modifier = Modifier.testTag("brand_title"),
           )
           Text(
-            text = "DISPATCH KERNEL // RAPIDO • UBER • PORTER",
+            text = "DISPATCH KERNEL // UBER • PORTER",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
           )
@@ -121,8 +132,9 @@ fun DashboardScreen(
         Surface(
           modifier =
             Modifier.fillMaxWidth()
+              .minimumInteractiveComponentSize()
               .clip(RoundedCornerShape(14.dp))
-              .clickable(onClick = onOpenPermissions)
+              .clickable(onClick = onOpenPermissionPopup)
               .testTag("permission_warning_banner"),
           shape = RoundedCornerShape(14.dp),
           color = SignalAmber.copy(alpha = 0.12f),
@@ -141,20 +153,19 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text =
-                  lastError ?: "Permissions Incomplete (${missingSummary(permissions)})",
+                text = lastError ?: "Permissions Incomplete (${missingSummary(permissions)})",
                 style = MaterialTheme.typography.titleSmall,
                 color = SignalAmber,
               )
               Text(
-                text = "Tap to configure Accessibility, Overlay & Notification permissions.",
+                text = "Tap to open permission popup",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
               )
             }
             Icon(
               imageVector = Icons.Filled.Shield,
-              contentDescription = "Open permissions",
+              contentDescription = "Open permission popup",
               tint = SignalAmber,
             )
           }
@@ -168,6 +179,15 @@ fun DashboardScreen(
         status = status,
         onToggle = onToggleMaster,
       )
+    }
+
+    item {
+      AnimatedVisibility(visible = tripLockState.active) {
+        ActiveTripLockCard(
+          lockState = tripLockState,
+          onUnlockTrip = onUnlockTripManually,
+        )
+      }
     }
 
     item {
@@ -210,7 +230,7 @@ fun DashboardScreen(
     item {
       CyberSectionHeader(
         title = "PLATFORM MODULES",
-        subtitle = "${filterConfig.enabledPlatforms.size} of ${PlatformType.entries.size} armed (Ola not included)",
+        subtitle = "${filterConfig.enabledPlatforms.size} of ${PlatformType.entries.size} armed",
       )
     }
 
@@ -219,6 +239,13 @@ fun DashboardScreen(
         platform = platform,
         enabled = platform in filterConfig.enabledPlatforms,
         onToggle = { onTogglePlatform(platform) },
+      )
+    }
+
+    item {
+      TripCompletionLockToggleRow(
+        enabled = filterConfig.tripCompletionLockEnabled,
+        onToggle = onToggleTripCompletionLock,
       )
     }
 
@@ -264,17 +291,10 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
               text =
-                "Arm the Master Switch to monitor real driver apps, or run controlled test scenarios in the Sim Lab.",
+                "Arm the Master Switch to monitor incoming ride offers from Uber Driver and Porter Partner.",
               style = MaterialTheme.typography.bodyMedium,
               color = TextMuted,
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            TextButton(
-              onClick = onOpenSimulator,
-              modifier = Modifier.testTag("open_sim_lab_shortcut"),
-            ) {
-              Text("OPEN SIM OFFER LAB ->", style = MaterialTheme.typography.labelMedium, color = NeonGreen)
-            }
           }
         }
       }
@@ -315,7 +335,6 @@ private fun ActivityLogCard(entry: ActivityLogEntry) {
         Text(
           text =
             buildString {
-              if (entry.isSimulated) append("[SIM] ")
               entry.platform?.let { append("${it.shortTag} • ") }
               append(entry.title)
             },

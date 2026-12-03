@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,14 +57,12 @@ import com.example.notify.NotificationHelper
 import com.example.ui.AppTab
 import com.example.ui.MainViewModel
 import com.example.ui.components.CyberGridBackground
+import com.example.ui.components.PermissionPopupDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FiltersScreen
-import com.example.ui.screens.PermissionsScreen
-import com.example.ui.screens.SimulatorScreen
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonGreenDim
 import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.RkAutoAcceptTheme
 import com.example.ui.theme.TextMuted
 import kotlinx.coroutines.launch
@@ -92,12 +89,14 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val automationStatus by viewModel.automationStatus.collectAsStateWithLifecycle()
   val filterConfig by viewModel.filterConfig.collectAsStateWithLifecycle()
   val dailyStats by viewModel.dailyStats.collectAsStateWithLifecycle()
+  val tripLockState by viewModel.tripLockState.collectAsStateWithLifecycle()
   val permissions by viewModel.permissions.collectAsStateWithLifecycle()
   val activityLog by viewModel.activityLog.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
-  val lastSimReport by viewModel.lastSimulationReport.collectAsStateWithLifecycle()
 
   var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
+  var showPermissionPopup by rememberSaveable { mutableStateOf(false) }
+  var autoPopupHandledThisSession by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -110,6 +109,20 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
         )
       }
     }
+
+  LaunchedEffect(Unit) {
+    viewModel.refreshPermissions()
+    if (!permissions.allCoreGranted && !autoPopupHandledThisSession) {
+      showPermissionPopup = true
+      autoPopupHandledThisSession = true
+    }
+  }
+
+  LaunchedEffect(permissions.allCoreGranted) {
+    if (permissions.allCoreGranted) {
+      showPermissionPopup = false
+    }
+  }
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
@@ -126,8 +139,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
     when (tab) {
       AppTab.DASHBOARD -> Icons.Filled.Dashboard
       AppTab.FILTERS -> Icons.Filled.Tune
-      AppTab.PERMISSIONS -> Icons.Filled.Security
-      AppTab.SIMULATOR -> Icons.Filled.Science
     }
   }
 
@@ -205,13 +216,21 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 status = automationStatus,
                 filterConfig = filterConfig,
                 dailyStats = dailyStats,
+                tripLockState = tripLockState,
                 permissions = permissions,
                 activityLog = activityLog,
                 lastError = lastError,
-                onToggleMaster = { viewModel.setMasterEnabled(!masterEnabled) },
+                onToggleMaster = {
+                  val turningOn = !masterEnabled
+                  viewModel.setMasterEnabled(turningOn)
+                  if (turningOn && !permissions.allCoreGranted) {
+                    showPermissionPopup = true
+                  }
+                },
                 onTogglePlatform = { viewModel.togglePlatform(it) },
-                onOpenPermissions = { currentTab = AppTab.PERMISSIONS },
-                onOpenSimulator = { currentTab = AppTab.SIMULATOR },
+                onToggleTripCompletionLock = { viewModel.setTripCompletionLockEnabled(it) },
+                onUnlockTripManually = { viewModel.unlockTripManually() },
+                onOpenPermissionPopup = { showPermissionPopup = true },
                 onResetDailyStats = { viewModel.resetDailyStats() },
                 onClearLogs = { viewModel.clearLogs() },
                 modifier = contentModifier,
@@ -225,34 +244,22 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 onNavigateBack = { currentTab = AppTab.DASHBOARD },
                 modifier = contentModifier,
               )
-
-            AppTab.PERMISSIONS ->
-              PermissionsScreen(
-                permissions = permissions,
-                onRequestNotificationPermission = {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                  }
-                },
-                onRefreshPermissions = {
-                  viewModel.refreshPermissions()
-                  scope.launch { snackbarHostState.showSnackbar("Permission status refreshed") }
-                },
-                onNavigateBack = { currentTab = AppTab.DASHBOARD },
-                modifier = contentModifier,
-              )
-
-            AppTab.SIMULATOR ->
-              SimulatorScreen(
-                scenarios = viewModel.builtInSimulationScenarios(),
-                lastReport = lastSimReport,
-                onRunSimulation = { viewModel.runSimulation(it) },
-                onNavigateBack = { currentTab = AppTab.DASHBOARD },
-                modifier = contentModifier,
-              )
           }
         }
       }
+    }
+
+    if (showPermissionPopup) {
+      PermissionPopupDialog(
+        permissions = permissions,
+        onRequestNotificationPermission = {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            viewModel.markNotificationsPrompted()
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          }
+        },
+        onDismiss = { showPermissionPopup = false },
+      )
     }
   }
 }

@@ -7,6 +7,7 @@ import com.example.model.PlatformType
 import com.example.model.UiNodeSnapshot
 import com.example.platform.PlatformHandlerRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,63 +19,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class PlatformModulesTest {
-
-  @Test
-  fun `rapido handler detects slide offer handles delayed button and verifies screen`() {
-    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
-
-    val slideOfferTree =
-      UiNodeSnapshot(
-        children =
-          listOf(
-            UiNodeSnapshot(text = "Bike Order"),
-            UiNodeSnapshot(text = "₹135"),
-            UiNodeSnapshot(text = "Pickup: 1.4 km away"),
-            UiNodeSnapshot(text = "Drop: 7.5 km"),
-            UiNodeSnapshot(
-              text = "Slide to Accept",
-              className = "android.widget.SeekBar",
-              bounds = Rect(100, 1700, 980, 1850),
-            ),
-          ),
-      )
-
-    val offer = handler.detectOffer(slideOfferTree)
-    assertNotNull(offer)
-    assertEquals(135.0, offer!!.fareInr, 0.01)
-    assertEquals(1.4, offer.pickupDistanceKm ?: 0.0, 0.01)
-    assertEquals(7.5, offer.tripDistanceKm ?: 0.0, 0.01)
-
-    val action = handler.findAcceptAction(slideOfferTree)
-    assertTrue(action is AcceptActionTarget.SlideGesture)
-
-    val delayedTree =
-      UiNodeSnapshot(
-        children =
-          listOf(
-            UiNodeSnapshot(text = "₹135"),
-            UiNodeSnapshot(
-              text = "Accept Ride",
-              className = "android.widget.Button",
-              isClickable = true,
-              isEnabled = false,
-            ),
-          ),
-      )
-    assertTrue(handler.findAcceptAction(delayedTree) is AcceptActionTarget.PendingDelayed)
-
-    val verifiedTree =
-      UiNodeSnapshot(
-        children =
-          listOf(
-            UiNodeSnapshot(text = "On the way to pickup"),
-            UiNodeSnapshot(text = "Customer OTP: 1234"),
-          ),
-      )
-    assertTrue(
-      handler.verifyAcceptance(verifiedTree, offer) is AcceptanceVerification.ConfirmedAccepted,
-    )
-  }
 
   @Test
   fun `uber handler detects trip radar match and rejects taken offer without false positive`() {
@@ -154,7 +98,97 @@ class PlatformModulesTest {
   }
 
   @Test
-  fun `ola package is not claimed or handled`() {
+  fun `uber detects split fare tokens and non-clickable text inside clickable container`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
+    val uberTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "UberAuto"),
+            UiNodeSnapshot(text = "₹"),
+            UiNodeSnapshot(text = "185"),
+            UiNodeSnapshot(text = "4 mins (1.2 km) away"),
+            UiNodeSnapshot(text = "14 mins"),
+            UiNodeSnapshot(
+              className = "android.widget.FrameLayout",
+              isClickable = true,
+              bounds = Rect(60, 1780, 1020, 1940),
+              children =
+                listOf(
+                  UiNodeSnapshot(
+                    text = "Accept",
+                    className = "android.widget.TextView",
+                    isClickable = false,
+                    bounds = Rect(420, 1830, 660, 1890),
+                  ),
+                ),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(uberTree)
+    assertNotNull(offer)
+    assertEquals(185.0, offer!!.fareInr, 0.01)
+    assertEquals(1.2, offer.pickupDistanceKm ?: 0.0, 0.01)
+
+    val action = handler.findAcceptAction(uberTree)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals(Rect(60, 1780, 1020, 1940), (action as AcceptActionTarget.ClickNode).bounds)
+  }
+
+  @Test
+  fun `porter slider uses wide parent track bounds when label text node is narrow`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.PORTER_PARTNER)
+    val porterTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "2 Wheeler"),
+            UiNodeSnapshot(text = "₹210"),
+            UiNodeSnapshot(text = "1.9 km away"),
+            UiNodeSnapshot(
+              className = "android.widget.FrameLayout",
+              isClickable = true,
+              bounds = Rect(40, 1800, 1040, 1940),
+              children =
+                listOf(
+                  UiNodeSnapshot(
+                    text = "Swipe to Accept",
+                    className = "android.widget.TextView",
+                    isClickable = false,
+                    bounds = Rect(360, 1840, 720, 1900),
+                  ),
+                ),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(porterTree)
+    assertNotNull(offer)
+    val action = handler.findAcceptAction(porterTree)
+    assertTrue(action is AcceptActionTarget.SlideGesture)
+    val slide = action as AcceptActionTarget.SlideGesture
+    assertTrue((slide.endX - slide.startX) > 700f)
+  }
+
+  @Test
+  fun `trip completion idle detection distinguishes active vs completed screens for uber and porter`() {
+    val uber = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
+    val uberActive = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Picking up Rahul"), UiNodeSnapshot(text = "Navigate")))
+    val uberIdle = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "You're online"), UiNodeSnapshot(text = "Finding trips")))
+    assertFalse(uber.isTripCompletedOrIdle(uberActive))
+    assertTrue(uber.isTripCompletedOrIdle(uberIdle))
+
+    val porter = PlatformHandlerRegistry.forPlatform(PlatformType.PORTER_PARTNER)
+    val porterActive = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Order Accepted"), UiNodeSnapshot(text = "Navigate to Pickup")))
+    val porterIdle = UiNodeSnapshot(children = listOf(UiNodeSnapshot(text = "Order completed"), UiNodeSnapshot(text = "Available for orders")))
+    assertFalse(porter.isTripCompletedOrIdle(porterActive))
+    assertTrue(porter.isTripCompletedOrIdle(porterIdle))
+  }
+
+  @Test
+  fun `rapido and ola packages are not claimed or handled`() {
+    assertNull(PlatformHandlerRegistry.forPackageName("com.rapido.captain"))
     assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.driver"))
   }
 }

@@ -15,12 +15,13 @@ interface PlatformAutomationHandler {
   fun findAcceptAction(root: UiNodeSnapshot): AcceptActionTarget?
 
   fun verifyAcceptance(root: UiNodeSnapshot, previousOffer: RideOffer): AcceptanceVerification
+
+  fun isTripCompletedOrIdle(root: UiNodeSnapshot): Boolean
 }
 
 object PlatformHandlerRegistry {
   private val handlers: List<PlatformAutomationHandler> =
     listOf(
-      RapidoCaptainHandler(),
       UberDriverHandler(),
       PorterPartnerHandler(),
     )
