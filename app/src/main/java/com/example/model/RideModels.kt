@@ -1,0 +1,177 @@
+package com.example.model
+
+import android.graphics.Rect
+import kotlin.math.roundToInt
+
+enum class PlatformType(
+  val displayName: String,
+  val shortTag: String,
+  val packageNames: Set<String>,
+) {
+  RAPIDO_CAPTAIN(
+    displayName = "Rapido Captain",
+    shortTag = "RAPIDO",
+    packageNames = setOf("com.rapido.captain", "com.rapido.captain.beta"),
+  ),
+  UBER_DRIVER(
+    displayName = "Uber Driver",
+    shortTag = "UBER",
+    packageNames = setOf("com.ubercab.driver"),
+  ),
+  PORTER_PARTNER(
+    displayName = "Porter Partner",
+    shortTag = "PORTER",
+    packageNames = setOf("com.theporter.android.driverapp", "com.porter.driver"),
+  );
+
+  companion object {
+    fun fromPackageName(packageName: String?): PlatformType? {
+      if (packageName.isNullOrBlank()) return null
+      return entries.firstOrNull { packageName in it.packageNames }
+    }
+  }
+}
+
+data class RideFilterConfig(
+  val minFareInr: Double = DEFAULT_MIN_FARE_INR,
+  val maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM,
+  val minEarningPerKmInr: Double = DEFAULT_MIN_EARNING_PER_KM_INR,
+  val maxTripDistanceKm: Double = DEFAULT_MAX_TRIP_KM,
+  val dailyEarningTargetInr: Double = DEFAULT_DAILY_TARGET_INR,
+  val acceptDelayMs: Long = DEFAULT_ACCEPT_DELAY_MS,
+  val soundAlertEnabled: Boolean = true,
+  val stopOnDailyTarget: Boolean = false,
+  val enabledPlatforms: Set<PlatformType> = PlatformType.entries.toSet(),
+) {
+  companion object {
+    const val DEFAULT_MIN_FARE_INR = 50.0
+    const val DEFAULT_MAX_PICKUP_KM = 5.0
+    const val DEFAULT_MIN_EARNING_PER_KM_INR = 10.0
+    const val DEFAULT_MAX_TRIP_KM = 30.0
+    const val DEFAULT_DAILY_TARGET_INR = 1000.0
+    const val DEFAULT_ACCEPT_DELAY_MS = 650L
+  }
+}
+
+data class DailyStats(
+  val dateKey: String,
+  val acceptedCount: Int = 0,
+  val ignoredCount: Int = 0,
+  val earnedInr: Double = 0.0,
+)
+
+enum class AutomationStatus(val label: String) {
+  STANDBY("STANDBY"),
+  ACTIVE_MONITORING("ACTIVE • MONITORING"),
+  EVALUATING_OFFER("EVALUATING OFFER"),
+  VERIFYING_ACCEPTANCE("VERIFYING SCREEN"),
+  PERMISSION_REQUIRED("PERMISSION REQUIRED"),
+  TARGET_REACHED("DAILY TARGET REACHED"),
+  ERROR("AUTOMATION ERROR"),
+}
+
+data class RideOffer(
+  val platform: PlatformType,
+  val fareInr: Double,
+  val pickupDistanceKm: Double?,
+  val tripDistanceKm: Double?,
+  val bookingType: String,
+  val rawSummary: String,
+  val detectedAtMs: Long = System.currentTimeMillis(),
+) {
+  val earningPerKm: Double?
+    get() =
+      if (tripDistanceKm != null && tripDistanceKm > 0.0) {
+        fareInr / tripDistanceKm
+      } else {
+        null
+      }
+
+  fun fingerprint(): String {
+    val fareBucket = (fareInr * 10).roundToInt()
+    val pickupBucket = pickupDistanceKm?.let { (it * 10).roundToInt() } ?: -1
+    val tripBucket = tripDistanceKm?.let { (it * 10).roundToInt() } ?: -1
+    return "${platform.name}|$fareBucket|$pickupBucket|$tripBucket|${bookingType.lowercase()}"
+  }
+}
+
+data class FilterEvaluationResult(
+  val matched: Boolean,
+  val earningPerKm: Double?,
+  val failureReasons: List<String>,
+  val passSummary: String,
+)
+
+enum class LogOutcome {
+  ACCEPTED_VERIFIED,
+  IGNORED_FILTER,
+  IGNORED_DUPLICATE,
+  UNVERIFIED_OR_EXPIRED,
+  SYSTEM_EVENT,
+}
+
+data class ActivityLogEntry(
+  val id: Long,
+  val timestampMs: Long,
+  val platform: PlatformType?,
+  val title: String,
+  val detail: String,
+  val outcome: LogOutcome,
+  val isSimulated: Boolean = false,
+)
+
+data class UiNodeSnapshot(
+  val text: String? = null,
+  val contentDescription: String? = null,
+  val viewIdResourceName: String? = null,
+  val className: String? = null,
+  val isClickable: Boolean = false,
+  val isEnabled: Boolean = true,
+  val bounds: Rect = Rect(),
+  val children: List<UiNodeSnapshot> = emptyList(),
+) {
+  fun allNodes(): List<UiNodeSnapshot> {
+    val result = ArrayList<UiNodeSnapshot>()
+    collect(this, result)
+    return result
+  }
+
+  fun allVisibleTexts(): List<String> {
+    return allNodes()
+      .flatMap { listOfNotNull(it.text?.trim(), it.contentDescription?.trim()) }
+      .filter { it.isNotEmpty() }
+  }
+
+  private fun collect(node: UiNodeSnapshot, out: MutableList<UiNodeSnapshot>) {
+    out.add(node)
+    for (child in node.children) {
+      collect(child, out)
+    }
+  }
+}
+
+sealed interface AcceptActionTarget {
+  data class ClickNode(
+    val bounds: Rect,
+    val label: String,
+    val isMatchButton: Boolean = false,
+  ) : AcceptActionTarget
+
+  data class SlideGesture(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val durationMs: Long,
+    val label: String,
+  ) : AcceptActionTarget
+
+  data class PendingDelayed(val reason: String) : AcceptActionTarget
+}
+
+sealed interface AcceptanceVerification {
+  data class ConfirmedAccepted(val evidence: String) : AcceptanceVerification
+  data object OfferStillActive : AcceptanceVerification
+  data class ExpiredOrTaken(val reason: String) : AcceptanceVerification
+  data class UnknownScreen(val detail: String) : AcceptanceVerification
+}

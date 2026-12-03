@@ -1,0 +1,87 @@
+package com.example.platform
+
+import com.example.model.AcceptActionTarget
+import com.example.model.AcceptanceVerification
+import com.example.model.PlatformType
+import com.example.model.RideOffer
+import com.example.model.UiNodeSnapshot
+
+class PorterPartnerHandler : PlatformAutomationHandler {
+  override val platform: PlatformType = PlatformType.PORTER_PARTNER
+  override val supportedPackageNames: Set<String> = platform.packageNames
+
+  private val offerCues = listOf("accept order", "swipe to accept", "slide to accept", "pickup", "drop")
+  private val buttonLabels = listOf("Accept Order", "Accept Trip", "Accept")
+  private val sliderLabels = listOf("Swipe to Accept", "Slide to Accept", "Swipe right to accept")
+  private val bookingKeywords =
+    listOf("2 Wheeler", "3 Wheeler", "Mini Truck", "Tata Ace", "Pickup 8ft", "Eeco", "Champion")
+  private val activeRideCues =
+    listOf(
+      "reached pickup",
+      "navigate to pickup",
+      "customer details",
+      "start trip",
+      "order accepted",
+      "loading",
+      "call sender",
+    )
+  private val expiredCues =
+    listOf(
+      "order expired",
+      "already accepted",
+      "order missed",
+      "no longer available",
+      "cancelled",
+    )
+
+  override fun detectOffer(root: UiNodeSnapshot): RideOffer? {
+    val lines = root.allVisibleTexts()
+    if (lines.isEmpty()) return null
+
+    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && findAcceptAction(root) == null) {
+      return null
+    }
+
+    val action = findAcceptAction(root)
+    val hasOfferContext = PlatformParsingUtils.containsAnyCue(lines, offerCues) != null
+    if (!hasOfferContext && action == null) return null
+
+    val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
+    val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
+    val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Delivery")
+
+    return RideOffer(
+      platform = platform,
+      fareInr = fare,
+      pickupDistanceKm = pickupKm,
+      tripDistanceKm = tripKm,
+      bookingType = bookingType,
+      rawSummary = lines.take(6).joinToString(" | "),
+    )
+  }
+
+  override fun findAcceptAction(root: UiNodeSnapshot): AcceptActionTarget? {
+    return PlatformParsingUtils.findClickableOrSliderAction(
+      root = root,
+      buttonLabels = buttonLabels,
+      sliderLabels = sliderLabels,
+    )
+  }
+
+  override fun verifyAcceptance(root: UiNodeSnapshot, previousOffer: RideOffer): AcceptanceVerification {
+    val lines = root.allVisibleTexts()
+    PlatformParsingUtils.containsAnyCue(lines, expiredCues)?.let { reason ->
+      return AcceptanceVerification.ExpiredOrTaken(reason)
+    }
+
+    val stillHasAction = findAcceptAction(root) != null
+    val activeEvidence = PlatformParsingUtils.containsAnyCue(lines, activeRideCues)
+
+    return when {
+      !stillHasAction && activeEvidence != null ->
+        AcceptanceVerification.ConfirmedAccepted("Porter active order verified: \"$activeEvidence\"")
+      stillHasAction -> AcceptanceVerification.OfferStillActive
+      else -> AcceptanceVerification.UnknownScreen("Porter screen closed without active order confirmation")
+    }
+  }
+}
