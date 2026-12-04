@@ -37,6 +37,9 @@ data class AiControlActionPlan(
   val masterEnabled: Boolean? = null,
   val uberEnabled: Boolean? = null,
   val porterEnabled: Boolean? = null,
+  val rapidoEnabled: Boolean? = null,
+  val yatriSathiEnabled: Boolean? = null,
+  val olaEnabled: Boolean? = null,
   val gpsTrackingEnabled: Boolean? = null,
   val tripLockEnabled: Boolean? = null,
   val unlockTrip: Boolean = false,
@@ -49,6 +52,9 @@ data class AiControlActionPlan(
     return masterEnabled != null ||
       uberEnabled != null ||
       porterEnabled != null ||
+      rapidoEnabled != null ||
+      yatriSathiEnabled != null ||
+      olaEnabled != null ||
       gpsTrackingEnabled != null ||
       tripLockEnabled != null ||
       unlockTrip ||
@@ -205,6 +211,9 @@ class GeminiApiControlRepository(
         .put("masterEnabled", snapshot.masterEnabled)
         .put("uberEnabled", PlatformType.UBER_DRIVER in snapshot.enabledPlatforms)
         .put("porterEnabled", PlatformType.PORTER_PARTNER in snapshot.enabledPlatforms)
+        .put("rapidoEnabled", PlatformType.RAPIDO_CAPTAIN in snapshot.enabledPlatforms)
+        .put("yatriSathiEnabled", PlatformType.YATRI_SATHI in snapshot.enabledPlatforms)
+        .put("olaEnabled", PlatformType.OLA_DRIVER in snapshot.enabledPlatforms)
         .put("minFareInr", snapshot.minFareInr)
         .put("maxPickupDistanceKm", snapshot.maxPickupDistanceKm)
         .put("minEarningPerKmInr", snapshot.minEarningPerKmInr)
@@ -224,6 +233,9 @@ class GeminiApiControlRepository(
         .put("masterEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
         .put("uberEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
         .put("porterEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
+        .put("rapidoEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
+        .put("yatriSathiEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
+        .put("olaEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
         .put("gpsTrackingEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
         .put("tripLockEnabled", JSONObject().put("type", "BOOLEAN").put("nullable", true))
         .put("unlockTrip", JSONObject().put("type", "BOOLEAN").put("nullable", true))
@@ -309,6 +321,9 @@ class GeminiApiControlRepository(
           masterEnabled = actionsJson.optNullableBoolean("masterEnabled"),
           uberEnabled = actionsJson.optNullableBoolean("uberEnabled"),
           porterEnabled = actionsJson.optNullableBoolean("porterEnabled"),
+          rapidoEnabled = actionsJson.optNullableBoolean("rapidoEnabled"),
+          yatriSathiEnabled = actionsJson.optNullableBoolean("yatriSathiEnabled"),
+          olaEnabled = actionsJson.optNullableBoolean("olaEnabled"),
           gpsTrackingEnabled = actionsJson.optNullableBoolean("gpsTrackingEnabled"),
           tripLockEnabled = actionsJson.optNullableBoolean("tripLockEnabled"),
           unlockTrip = actionsJson.optNullableBoolean("unlockTrip") == true,
@@ -358,11 +373,11 @@ class GeminiApiControlRepository(
     private const val FALLBACK_TIMEOUT_MS = 35_000L
 
     private const val SYSTEM_PROMPT =
-      "You are RK, the smart AI & voice dispatch assistant inside the Android app 'RK Auto Accept 2.0' for Uber Driver and Porter Partner drivers in India. " +
-        "You understand Bengali, Banglish (Bengali written in English letters), Hindi, and English. " +
+      "You are RK, a friendly, helpful AI voice companion and co-driver inside the Android app 'RK Auto Accept 2.0' for Uber Driver, Porter Partner, Rapido Captain, Yatri Sathi, and Ola Driver drivers in India. " +
+        "You fluently understand and speak Hindi, Bengali, Banglish, Hinglish, and English. " +
         "Given CURRENT_APP_STATE and DRIVER_COMMAND: " +
-        "1) Return a concise, friendly 1-2 sentence 'reply' in the driver's language (keep it natural for Text-to-Speech voice playback, no markdown bullets). " +
-        "2) Populate any non-null fields inside 'actions' to actually update app controls (masterEnabled, uberEnabled, porterEnabled, gpsTrackingEnabled, tripLockEnabled, unlockTrip, minFareInr, maxPickupDistanceKm, minEarningPerKmInr, dailyEarningTargetInr). " +
-        "Leave unchanged settings as null (and unlockTrip false). Never invent unavailable features."
+        "1) Answer ANY question the driver asks (casual conversation, jokes, city/weather tips, driving/earnings advice, general knowledge, or app status) in a warm, natural spoken 'reply' matching the driver's language (no markdown bullets, asterisks, or emojis so Text-to-Speech reads cleanly; 1-4 concise sentences). " +
+        "2) Whenever the driver asks to change an app setting, populate the matching non-null fields inside 'actions' (masterEnabled, uberEnabled, porterEnabled, rapidoEnabled, yatriSathiEnabled, olaEnabled, gpsTrackingEnabled, tripLockEnabled, unlockTrip, minFareInr, maxPickupDistanceKm, minEarningPerKmInr, dailyEarningTargetInr). " +
+        "Leave unchanged settings as null (and unlockTrip false)."
   }
 }

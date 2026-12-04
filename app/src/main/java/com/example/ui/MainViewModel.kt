@@ -24,6 +24,7 @@ import com.example.util.PermissionStatusSnapshot
 import com.example.voice.RkVoiceAction
 import com.example.voice.RkVoiceCommandParser
 import com.example.voice.RkVoiceEngine
+import com.example.voice.SpeechLanguage
 import com.example.voice.VoiceUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -162,7 +163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           val summary = result.actionPlan?.let { applyAiActionPlan(it) }
           _aiUiState.value = result.copy(appliedActionsSummary = summary)
           if (speakReply) {
-            voiceEngine.speak(result.reply, keepFollowUpWindow = false)
+            voiceEngine.speak(result.reply, keepFollowUpWindow = voiceUiState.value.enabled)
           }
         }
         is AiControlUiState.Error -> {
@@ -170,9 +171,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           if (speakReply) {
             voiceEngine.speak(
               if (aiControlRepository.isConfigured()) {
-                "API error hoyeche, screen-e details dekho."
+                "API error hua hai, screen par details dekho."
               } else {
-                "GEMINI API key AI Studio Secrets-e add kora nei."
+                "Gemini API key abhi set nahi hai. AI Studio Secrets mein key add karo."
               },
               keepFollowUpWindow = false,
             )
@@ -196,6 +197,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     plan.porterEnabled?.let {
       setPlatformEnabled(PlatformType.PORTER_PARTNER, it)
       applied += if (it) "Porter ON" else "Porter OFF"
+    }
+    plan.rapidoEnabled?.let {
+      setPlatformEnabled(PlatformType.RAPIDO_CAPTAIN, it)
+      applied += if (it) "Rapido ON" else "Rapido OFF"
+    }
+    plan.yatriSathiEnabled?.let {
+      setPlatformEnabled(PlatformType.YATRI_SATHI, it)
+      applied += if (it) "Yatri Sathi ON" else "Yatri Sathi OFF"
+    }
+    plan.olaEnabled?.let {
+      setPlatformEnabled(PlatformType.OLA_DRIVER, it)
+      applied += if (it) "Ola ON" else "Ola OFF"
     }
     plan.gpsTrackingEnabled?.let { wantOn ->
       val ok = setRouteTrackingEnabled(wantOn)
@@ -242,6 +255,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     return if (applied.isEmpty()) null else "Applied: ${applied.joinToString(" • ")}"
   }
 
+  fun setVoiceLanguage(language: SpeechLanguage) {
+    voiceEngine.setLanguage(language)
+  }
+
+  fun startVoiceTalkTurn(): Boolean {
+    val perms = PermissionChecker.inspect(appContext)
+    _permissions.value = perms
+    if (!perms.microphoneGranted) {
+      voiceEngine.startSingleTurnListening()
+      return false
+    }
+    voiceEngine.startSingleTurnListening()
+    return true
+  }
+
   fun setVoiceEnabled(enabled: Boolean): Boolean {
     val perms = PermissionChecker.inspect(appContext)
     _permissions.value = perms
@@ -286,6 +314,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       is RkVoiceAction.SetMaster -> setMasterEnabled(action.enabled)
       is RkVoiceAction.SetUber -> setPlatformEnabled(PlatformType.UBER_DRIVER, action.enabled)
       is RkVoiceAction.SetPorter -> setPlatformEnabled(PlatformType.PORTER_PARTNER, action.enabled)
+      is RkVoiceAction.SetRapido -> setPlatformEnabled(PlatformType.RAPIDO_CAPTAIN, action.enabled)
+      is RkVoiceAction.SetYatriSathi -> setPlatformEnabled(PlatformType.YATRI_SATHI, action.enabled)
+      is RkVoiceAction.SetOla -> setPlatformEnabled(PlatformType.OLA_DRIVER, action.enabled)
       is RkVoiceAction.SetGpsTracking -> setRouteTrackingEnabled(action.enabled)
       RkVoiceAction.UnlockTrip -> unlockTripManually()
       RkVoiceAction.ReadDistanceSummary,
@@ -312,7 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     } else {
       voiceEngine.speak(
         message = reply,
-        keepFollowUpWindow = parsedIntent.action is RkVoiceAction.WakeGreeting,
+        keepFollowUpWindow = voiceUiState.value.enabled,
       )
     }
   }

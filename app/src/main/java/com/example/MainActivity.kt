@@ -106,6 +106,7 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   var autoPopupHandledThisSession by rememberSaveable { mutableStateOf(false) }
   var pendingEnableTracking by rememberSaveable { mutableStateOf(false) }
   var pendingEnableVoice by rememberSaveable { mutableStateOf(false) }
+  var pendingSingleTalk by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -163,16 +164,20 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
       viewModel.refreshPermissions()
       if (granted && pendingEnableVoice) {
         viewModel.setVoiceEnabled(true)
+      } else if (granted && pendingSingleTalk) {
+        viewModel.startVoiceTalkTurn()
       }
       pendingEnableVoice = false
+      pendingSingleTalk = false
       scope.launch {
         snackbarHostState.showSnackbar(
-          if (granted) "Mic ready — say 'RK' while app is open" else "Microphone permission denied",
+          if (granted) "Mic ready — tap TALK TO RK anytime" else "Microphone permission denied",
         )
       }
     }
 
   val handleToggleVoice: (Boolean) -> Unit = { wantEnabled ->
+    pendingSingleTalk = false
     if (wantEnabled) {
       val started = viewModel.setVoiceEnabled(true)
       if (!started) {
@@ -182,6 +187,15 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
     } else {
       pendingEnableVoice = false
       viewModel.setVoiceEnabled(false)
+    }
+  }
+
+  val handleTalkToRk: () -> Unit = {
+    pendingEnableVoice = false
+    val started = viewModel.startVoiceTalkTurn()
+    if (!started) {
+      pendingSingleTalk = true
+      micLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
   }
 
@@ -358,6 +372,8 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 microphoneGranted = permissions.microphoneGranted,
                 onToggleAiEnabled = { viewModel.setAiEnabled(it) },
                 onToggleVoice = handleToggleVoice,
+                onTalkToRk = handleTalkToRk,
+                onSelectVoiceLanguage = { viewModel.setVoiceLanguage(it) },
                 onTestVoiceGreeting = { viewModel.speakTestGreeting() },
                 onRequestMicPermission = {
                   pendingEnableVoice = true

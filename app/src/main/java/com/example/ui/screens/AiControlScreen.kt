@@ -67,6 +67,7 @@ import com.example.ui.theme.TerminalDivider
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.voice.SpeechLanguage
 import com.example.voice.VoiceStatus
 import com.example.voice.VoiceUiState
 
@@ -80,6 +81,8 @@ fun AiControlScreen(
   microphoneGranted: Boolean,
   onToggleAiEnabled: (Boolean) -> Unit,
   onToggleVoice: (Boolean) -> Unit,
+  onTalkToRk: () -> Unit,
+  onSelectVoiceLanguage: (SpeechLanguage) -> Unit,
   onTestVoiceGreeting: () -> Unit,
   onRequestMicPermission: () -> Unit,
   onSendCommand: (String) -> Unit,
@@ -91,8 +94,8 @@ fun AiControlScreen(
   var promptText by rememberSaveable { mutableStateOf("") }
   val samplePrompts =
     listOf(
-      "Uber ON kore minimum ₹120 set kor",
-      "Porter OFF ar GPS tracking OFF kor",
+      "Uber, Ola & Rapido ON kore min ₹120 set kor",
+      "Yatri Sathi ON ar Porter OFF kor",
       "Aajker km ar earning summary dekhao",
     )
 
@@ -143,6 +146,7 @@ fun AiControlScreen(
     item {
       val voiceAccent =
         when (voiceState.status) {
+          VoiceStatus.LISTENING_SINGLE,
           VoiceStatus.AWAITING_COMMAND,
           VoiceStatus.SPEAKING -> NeonGreen
           VoiceStatus.LISTENING_WAKE_WORD -> CyberCyan
@@ -157,7 +161,11 @@ fun AiControlScreen(
         border =
           BorderStroke(
             1.2.dp,
-            if (voiceState.enabled) voiceAccent.copy(alpha = 0.55f) else TerminalDivider,
+            if (voiceState.enabled || voiceState.singleTurnActive) {
+              voiceAccent.copy(alpha = 0.55f)
+            } else {
+              TerminalDivider
+            },
           ),
       ) {
         Column(
@@ -174,12 +182,15 @@ fun AiControlScreen(
                   Modifier.size(38.dp)
                     .blur(10.dp)
                     .background(
-                      voiceAccent.copy(alpha = if (voiceState.enabled) 0.42f else 0.16f),
+                      voiceAccent.copy(
+                        alpha = if (voiceState.enabled || voiceState.singleTurnActive) 0.42f else 0.16f,
+                      ),
                       shape = CircleShape,
                     ),
               )
               Icon(
-                imageVector = if (voiceState.enabled) Icons.Filled.Mic else Icons.Filled.MicOff,
+                imageVector =
+                  if (voiceState.enabled || voiceState.singleTurnActive) Icons.Filled.Mic else Icons.Filled.MicOff,
                 contentDescription = "RK Voice Wake Word",
                 tint = voiceAccent,
                 modifier = Modifier.size(22.dp),
@@ -188,7 +199,7 @@ fun AiControlScreen(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "RK VOICE WAKE-WORD (\"RK\")",
+                text = "RK VOICE CHAT & WAKE-WORD",
                 style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary,
               )
@@ -215,7 +226,7 @@ fun AiControlScreen(
 
           Text(
             text =
-              "App open thakle \"RK\" bole daklei uttor debe (e.g. \"RK Uber ON\", \"RK aaj koto km?\", \"RK status\"). Background-e automatic off thake.",
+              "Smooth baat karne ke liye 'TALK TO RK' dabao (bina mic ON/OFF beep ke). Hands-free 'RK' switch optional hai.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
           )
@@ -223,35 +234,84 @@ fun AiControlScreen(
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            if (!microphoneGranted) {
-              Button(
-                onClick = onRequestMicPermission,
-                shape = RoundedCornerShape(10.dp),
+            Text(
+              text = "LANGUAGE:",
+              style = MaterialTheme.typography.labelSmall,
+              color = TextMuted,
+            )
+            SpeechLanguage.entries.forEach { lang ->
+              val selected = voiceState.language == lang
+              AssistChip(
+                onClick = { onSelectVoiceLanguage(lang) },
+                label = { Text(lang.shortLabel, style = MaterialTheme.typography.labelSmall) },
                 colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = SignalAmber,
-                    contentColor = ObsidianVoid,
+                  AssistChipDefaults.assistChipColors(
+                    containerColor = if (selected) CyberCyan.copy(alpha = 0.22f) else ObsidianCardElevated,
+                    labelColor = if (selected) CyberCyan else TextMuted,
                   ),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_allow_voice_mic"),
-              ) {
-                Text("ALLOW MIC", style = MaterialTheme.typography.labelMedium)
-              }
+                border =
+                  BorderStroke(
+                    1.dp,
+                    if (selected) CyberCyan.copy(alpha = 0.65f) else TerminalDivider,
+                  ),
+                modifier = Modifier.testTag("voice_lang_${lang.name.lowercase()}"),
+              )
             }
-            OutlinedButton(
-              onClick = onTestVoiceGreeting,
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Button(
+              onClick = onTalkToRk,
               shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("btn_test_rk_voice"),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = if (voiceState.singleTurnActive) NeonGreen else CyberCyan,
+                  contentColor = ObsidianVoid,
+                ),
+              modifier = Modifier.weight(1.2f).height(48.dp).testTag("btn_talk_to_rk"),
             ) {
               Icon(
-                imageVector = Icons.Filled.RecordVoiceOver,
+                imageVector = Icons.Filled.Mic,
                 contentDescription = null,
-                tint = CyberCyan,
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(6.dp))
-              Text("TAP TO TEST RK", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+              Text(
+                text = if (voiceState.singleTurnActive) "LISTENING..." else "TALK TO RK",
+                style = MaterialTheme.typography.labelMedium,
+              )
+            }
+
+            if (!microphoneGranted) {
+              OutlinedButton(
+                onClick = onRequestMicPermission,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.7f)),
+                modifier = Modifier.weight(0.9f).height(48.dp).testTag("btn_allow_voice_mic"),
+              ) {
+                Text("ALLOW MIC", style = MaterialTheme.typography.labelMedium, color = SignalAmber)
+              }
+            } else {
+              OutlinedButton(
+                onClick = onTestVoiceGreeting,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+                modifier = Modifier.weight(0.9f).height(48.dp).testTag("btn_test_rk_voice"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.RecordVoiceOver,
+                  contentDescription = null,
+                  tint = CyberCyan,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("TEST VOICE", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+              }
             }
           }
 
@@ -320,7 +380,7 @@ fun AiControlScreen(
             Text(
               text =
                 if (aiApiConfigured) {
-                  "RK executes live changes across Uber, Porter, Filters, Daily Target & GPS via Gemini API."
+                  "RK executes live changes across Uber, Porter, Rapido, Yatri Sathi, Ola, Filters & GPS via Gemini API."
                 } else {
                   "Set GEMINI_API_KEY in the AI Studio Secrets panel and rebuild so RK can run live AI commands."
                 },

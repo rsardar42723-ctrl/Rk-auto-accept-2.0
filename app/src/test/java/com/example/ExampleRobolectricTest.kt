@@ -40,7 +40,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `dashboard renders uber and porter without rapido plus trip lock and front popup`() {
+  fun `dashboard renders all five platforms plus trip lock and front popup`() {
     composeTestRule.waitForIdle()
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = SettingsRepository.getInstance(context)
@@ -79,8 +79,7 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertFalse(repo.tripLockState.value.active)
 
-    // Rapido removed; Uber and Porter toggles present
-    composeTestRule.onNodeWithTag("platform_toggle_rapido_captain").assertDoesNotExist()
+    // All 5 platforms present and toggleable cleanly
     composeTestRule.onNodeWithTag("dashboard_list")
       .performScrollToNode(hasTestTag("platform_toggle_uber_driver"))
     composeTestRule.onNodeWithTag("platform_toggle_uber_driver").performClick()
@@ -90,6 +89,27 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("platform_toggle_uber_driver").performClick()
     composeTestRule.waitForIdle()
     assertTrue(PlatformType.UBER_DRIVER in repo.filterConfig.value.enabledPlatforms)
+
+    composeTestRule.onNodeWithTag("dashboard_list")
+      .performScrollToNode(hasTestTag("platform_toggle_rapido_captain"))
+    composeTestRule.onNodeWithTag("platform_toggle_rapido_captain").performClick()
+    composeTestRule.waitForIdle()
+    assertFalse(PlatformType.RAPIDO_CAPTAIN in repo.filterConfig.value.enabledPlatforms)
+    composeTestRule.onNodeWithTag("platform_toggle_rapido_captain").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("dashboard_list")
+      .performScrollToNode(hasTestTag("platform_toggle_yatri_sathi"))
+    composeTestRule.onNodeWithTag("platform_toggle_yatri_sathi").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("dashboard_list")
+      .performScrollToNode(hasTestTag("platform_toggle_ola_driver"))
+    composeTestRule.onNodeWithTag("platform_toggle_ola_driver").performClick()
+    composeTestRule.waitForIdle()
+    assertFalse(PlatformType.OLA_DRIVER in repo.filterConfig.value.enabledPlatforms)
+    composeTestRule.onNodeWithTag("platform_toggle_ola_driver").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(PlatformType.OLA_DRIVER in repo.filterConfig.value.enabledPlatforms)
 
     composeTestRule.onNodeWithTag("dashboard_list")
       .performScrollToNode(hasTestTag("toggle_trip_completion_lock"))
@@ -120,6 +140,8 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("ai_api_badge").assertIsDisplayed()
     composeTestRule.onNodeWithTag("rk_voice_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("toggle_rk_voice").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("voice_lang_hindi").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("btn_talk_to_rk").assertIsDisplayed()
     composeTestRule.onNodeWithTag("ai_control_screen")
       .performScrollToNode(hasTestTag("ai_api_notice"))
     composeTestRule.onNodeWithTag("ai_api_notice").assertIsDisplayed()

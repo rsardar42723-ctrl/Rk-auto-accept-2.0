@@ -16,9 +16,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class SpeechLanguage(val shortLabel: String, val bcp47Tag: String) {
+  HINDI("HI", "hi-IN"),
+  BENGALI("BN", "bn-IN"),
+  ENGLISH("EN", "en-IN"),
+}
+
 enum class VoiceStatus(val label: String) {
   OFF("VOICE OFF"),
-  LISTENING_WAKE_WORD("LISTENING FOR \"RK\""),
+  LISTENING_SINGLE("LISTENING TO YOU..."),
+  LISTENING_WAKE_WORD("HANDS-FREE \"RK\" ON"),
   AWAITING_COMMAND("RK LISTENING..."),
   SPEAKING("RK SPEAKING"),
   PERMISSION_REQUIRED("MIC PERMISSION NEEDED"),
@@ -27,6 +34,8 @@ enum class VoiceStatus(val label: String) {
 
 data class VoiceUiState(
   val enabled: Boolean = false,
+  val singleTurnActive: Boolean = false,
+  val language: SpeechLanguage = SpeechLanguage.HINDI,
   val status: VoiceStatus = VoiceStatus.OFF,
   val lastHeard: String? = null,
   val lastSpoken: String? = null,
@@ -52,9 +61,12 @@ class RkVoiceEngine(
   private var disableAfterSpeech = false
   private var destroyed = false
   private var followUpExpiresAtMs = 0L
+  private var consecutiveErrors = 0
 
   private val restartRunnable = Runnable {
-    if (!destroyed && _state.value.enabled && isForegroundActive && !isSpeaking) {
+    if (!destroyed && isForegroundActive && !isSpeaking &&
+      (_state.value.enabled || _state.value.singleTurnActive)
+    ) {
       startListeningInternal()
     }
   }
@@ -64,13 +76,9 @@ class RkVoiceEngine(
       _state.value =
         _state.value.copy(
           awaitingFollowUp = false,
-          status =
-            if (_state.value.enabled && isForegroundActive) {
-              VoiceStatus.LISTENING_WAKE_WORD
-            } else {
-              _state.value.status
-            },
+          singleTurnActive = false,
         )
+      updateStatusLocked()
     }
   }
 
@@ -81,7 +89,10 @@ class RkVoiceEngine(
         disableAfterSpeech = false
         setEnabled(false)
       } else {
-        scheduleRestart(300L)
+        updateStatusLocked()
+        if (_state.value.enabled) {
+          scheduleRestart(1_200L)
+        }
       }
     }
   }
@@ -96,64 +107,64 @@ class RkVoiceEngine(
             if (status == TextToSpeech.SUCCESS) {
               val tts = textToSpeech
               if (tts != null) {
-                val indianLocale = Locale.forLanguageTag("en-IN")
-                val langResult = tts.setLanguage(indianLocale)
-                if (langResult == TextToSpeech.LANG_MISSING_DATA ||
-                  langResult == TextToSpeech.LANG_NOT_SUPPORTED
-                ) {
-                  tts.setLanguage(Locale.getDefault())
-                }
-                tts.setSpeechRate(1.02f)
+                applyTtsLocale(tts, _state.value.language.bcp47Tag)
+                tts.setSpeechRate(1.0f)
                 tts.setOnUtteranceProgressListener(
-                object : UtteranceProgressListener() {
-                  override fun onStart(utteranceId: String?) {
-                    mainHandler.post {
-                      isSpeaking = true
-                      stopListeningInternal()
-                      updateStatusLocked()
-                    }
-                  }
-
-                  override fun onDone(utteranceId: String?) {
-                    mainHandler.post {
-                      mainHandler.removeCallbacks(ttsSafetyResumeRunnable)
-                      isSpeaking = false
-                      if (disableAfterSpeech) {
-                        disableAfterSpeech = false
-                        _state.value =
-                          _state.value.copy(
-                            enabled = false,
-                            awaitingFollowUp = false,
-                            status = VoiceStatus.OFF,
-                          )
-                      } else {
+                  object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                      mainHandler.post {
+                        isSpeaking = true
+                        stopListeningInternal()
                         updateStatusLocked()
-                        scheduleRestart(350L)
                       }
                     }
-                  }
 
-                  @Deprecated("Deprecated in Java")
-                  override fun onError(utteranceId: String?) {
-                    mainHandler.post {
-                      mainHandler.removeCallbacks(ttsSafetyResumeRunnable)
-                      isSpeaking = false
-                      if (disableAfterSpeech) {
-                        disableAfterSpeech = false
-                        _state.value =
-                          _state.value.copy(
-                            enabled = false,
-                            awaitingFollowUp = false,
-                            status = VoiceStatus.OFF,
-                          )
-                      } else {
-                        updateStatusLocked()
-                        scheduleRestart(450L)
+                    override fun onDone(utteranceId: String?) {
+                      mainHandler.post {
+                        mainHandler.removeCallbacks(ttsSafetyResumeRunnable)
+                        isSpeaking = false
+                        if (disableAfterSpeech) {
+                          disableAfterSpeech = false
+                          _state.value =
+                            _state.value.copy(
+                              enabled = false,
+                              singleTurnActive = false,
+                              awaitingFollowUp = false,
+                              status = VoiceStatus.OFF,
+                            )
+                        } else {
+                          updateStatusLocked()
+                          if (_state.value.enabled && isForegroundActive) {
+                            scheduleRestart(900L)
+                          }
+                        }
                       }
                     }
-                  }
-                },
-              )
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                      mainHandler.post {
+                        mainHandler.removeCallbacks(ttsSafetyResumeRunnable)
+                        isSpeaking = false
+                        if (disableAfterSpeech) {
+                          disableAfterSpeech = false
+                          _state.value =
+                            _state.value.copy(
+                              enabled = false,
+                              singleTurnActive = false,
+                              awaitingFollowUp = false,
+                              status = VoiceStatus.OFF,
+                            )
+                        } else {
+                          updateStatusLocked()
+                          if (_state.value.enabled && isForegroundActive) {
+                            scheduleRestart(1_100L)
+                          }
+                        }
+                      }
+                    }
+                  },
+                )
                 ttsReady = true
               }
             }
@@ -164,13 +175,52 @@ class RkVoiceEngine(
     }
   }
 
+  private fun applyTtsLocale(tts: TextToSpeech, bcp47: String) {
+    try {
+      val preferred = Locale.forLanguageTag(bcp47)
+      val res = tts.setLanguage(preferred)
+      if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+        val enIn = Locale.forLanguageTag("en-IN")
+        val fallbackRes = tts.setLanguage(enIn)
+        if (fallbackRes == TextToSpeech.LANG_MISSING_DATA ||
+          fallbackRes == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+          tts.setLanguage(Locale.getDefault())
+        }
+      }
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun detectLocaleTagForSpeech(message: String): String {
+    val hasDevanagari = message.any { it in '\u0900'..'\u097F' }
+    if (hasDevanagari) return "hi-IN"
+    val hasBengali = message.any { it in '\u0980'..'\u09FF' }
+    if (hasBengali) return "bn-IN"
+    return _state.value.language.bcp47Tag
+  }
+
+  fun setLanguage(language: SpeechLanguage) {
+    mainHandler.post {
+      if (destroyed) return@post
+      _state.value = _state.value.copy(language = language)
+      textToSpeech?.let { applyTtsLocale(it, language.bcp47Tag) }
+      if (_state.value.enabled && isForegroundActive && !isSpeaking) {
+        stopListeningInternal()
+        scheduleRestart(450L)
+      }
+    }
+  }
+
   fun setEnabled(enabled: Boolean) {
     mainHandler.post {
       if (destroyed) return@post
+      consecutiveErrors = 0
       if (!enabled) {
         _state.value =
           _state.value.copy(
             enabled = false,
+            singleTurnActive = false,
             awaitingFollowUp = false,
             status = VoiceStatus.OFF,
           )
@@ -187,6 +237,7 @@ class RkVoiceEngine(
         _state.value =
           _state.value.copy(
             enabled = false,
+            singleTurnActive = false,
             status = VoiceStatus.PERMISSION_REQUIRED,
           )
         return@post
@@ -196,11 +247,51 @@ class RkVoiceEngine(
       _state.value =
         _state.value.copy(
           enabled = true,
+          singleTurnActive = false,
           status = VoiceStatus.LISTENING_WAKE_WORD,
         )
       if (isForegroundActive && !isSpeaking) {
-        scheduleRestart(120L)
+        scheduleRestart(250L)
       }
+    }
+  }
+
+  /**
+   * Starts a single direct conversation turn ("Tap to Talk") so the driver can speak directly to RK
+   * without continuous background mic polling or repeated system ON/OFF beeps.
+   */
+  fun startSingleTurnListening() {
+    mainHandler.post {
+      if (destroyed) return@post
+      if (!PermissionChecker.isMicrophonePermissionGranted(appContext)) {
+        _state.value =
+          _state.value.copy(
+            singleTurnActive = false,
+            status = VoiceStatus.PERMISSION_REQUIRED,
+          )
+        return@post
+      }
+
+      ensureTtsInitialized()
+      consecutiveErrors = 0
+      followUpExpiresAtMs = System.currentTimeMillis() + FOLLOW_UP_WINDOW_MS
+      mainHandler.removeCallbacks(followUpTimeoutRunnable)
+      mainHandler.postDelayed(followUpTimeoutRunnable, FOLLOW_UP_WINDOW_MS)
+
+      try {
+        textToSpeech?.stop()
+      } catch (_: Throwable) {
+      }
+      isSpeaking = false
+      stopListeningInternal()
+
+      _state.value =
+        _state.value.copy(
+          singleTurnActive = true,
+          awaitingFollowUp = true,
+          status = VoiceStatus.LISTENING_SINGLE,
+        )
+      startListeningInternal()
     }
   }
 
@@ -209,16 +300,18 @@ class RkVoiceEngine(
       if (destroyed) return@post
       isForegroundActive = active
       if (!active) {
+        _state.value = _state.value.copy(singleTurnActive = false)
         stopListeningInternal()
       } else if (_state.value.enabled) {
         if (!PermissionChecker.isMicrophonePermissionGranted(appContext)) {
           _state.value =
             _state.value.copy(
               enabled = false,
+              singleTurnActive = false,
               status = VoiceStatus.PERMISSION_REQUIRED,
             )
         } else if (!isSpeaking) {
-          scheduleRestart(200L)
+          scheduleRestart(400L)
         }
       }
     }
@@ -241,7 +334,7 @@ class RkVoiceEngine(
       if (destroyed) return@post
       ensureTtsInitialized()
       disableAfterSpeech = disableOnFinish
-      if (keepFollowUpWindow) {
+      if (keepFollowUpWindow && _state.value.enabled) {
         followUpExpiresAtMs = System.currentTimeMillis() + FOLLOW_UP_WINDOW_MS
         mainHandler.removeCallbacks(followUpTimeoutRunnable)
         mainHandler.postDelayed(followUpTimeoutRunnable, FOLLOW_UP_WINDOW_MS)
@@ -253,15 +346,17 @@ class RkVoiceEngine(
       _state.value =
         _state.value.copy(
           lastSpoken = message,
-          awaitingFollowUp = keepFollowUpWindow,
+          singleTurnActive = false,
+          awaitingFollowUp = keepFollowUpWindow && _state.value.enabled,
           status = VoiceStatus.SPEAKING,
         )
 
       stopListeningInternal()
       if (ttsReady && textToSpeech != null) {
+        textToSpeech?.let { applyTtsLocale(it, detectLocaleTagForSpeech(message)) }
         isSpeaking = true
         mainHandler.removeCallbacks(ttsSafetyResumeRunnable)
-        mainHandler.postDelayed(ttsSafetyResumeRunnable, 6_500L)
+        mainHandler.postDelayed(ttsSafetyResumeRunnable, 12_000L)
         try {
           textToSpeech?.speak(
             message,
@@ -273,20 +368,20 @@ class RkVoiceEngine(
           isSpeaking = false
           if (disableAfterSpeech) {
             disableAfterSpeech = false
-            _state.value = _state.value.copy(enabled = false, awaitingFollowUp = false, status = VoiceStatus.OFF)
+            _state.value = _state.value.copy(enabled = false, singleTurnActive = false, awaitingFollowUp = false, status = VoiceStatus.OFF)
           } else {
             updateStatusLocked()
-            scheduleRestart(400L)
+            if (_state.value.enabled) scheduleRestart(900L)
           }
         }
       } else {
         isSpeaking = false
         if (disableAfterSpeech) {
           disableAfterSpeech = false
-          _state.value = _state.value.copy(enabled = false, awaitingFollowUp = false, status = VoiceStatus.OFF)
+          _state.value = _state.value.copy(enabled = false, singleTurnActive = false, awaitingFollowUp = false, status = VoiceStatus.OFF)
         } else {
           updateStatusLocked()
-          scheduleRestart(400L)
+          if (_state.value.enabled) scheduleRestart(900L)
         }
       }
     }
@@ -324,8 +419,9 @@ class RkVoiceEngine(
     val st = _state.value
     val nextStatus =
       when {
-        !st.enabled -> VoiceStatus.OFF
         isSpeaking -> VoiceStatus.SPEAKING
+        st.singleTurnActive -> VoiceStatus.LISTENING_SINGLE
+        !st.enabled -> VoiceStatus.OFF
         st.awaitingFollowUp -> VoiceStatus.AWAITING_COMMAND
         else -> VoiceStatus.LISTENING_WAKE_WORD
       }
@@ -333,9 +429,17 @@ class RkVoiceEngine(
   }
 
   private fun startListeningInternal() {
-    if (destroyed || isListening || isSpeaking || !_state.value.enabled || !isForegroundActive) return
+    val st = _state.value
+    if (destroyed || isListening || isSpeaking || (!st.enabled && !st.singleTurnActive) || !isForegroundActive) {
+      return
+    }
     if (!PermissionChecker.isMicrophonePermissionGranted(appContext)) {
-      _state.value = _state.value.copy(enabled = false, status = VoiceStatus.PERMISSION_REQUIRED)
+      _state.value =
+        _state.value.copy(
+          enabled = false,
+          singleTurnActive = false,
+          status = VoiceStatus.PERMISSION_REQUIRED,
+        )
       return
     }
 
@@ -346,7 +450,12 @@ class RkVoiceEngine(
         false
       }
     if (!available) {
-      _state.value = _state.value.copy(status = VoiceStatus.UNAVAILABLE)
+      _state.value =
+        _state.value.copy(
+          enabled = false,
+          singleTurnActive = false,
+          status = VoiceStatus.UNAVAILABLE,
+        )
       return
     }
 
@@ -361,9 +470,13 @@ class RkVoiceEngine(
       val intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE, st.language.bcp47Tag)
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, st.language.bcp47Tag)
           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
           putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 15_000L)
+          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 10_000L)
+          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6_000L)
         }
 
       isListening = true
@@ -371,7 +484,12 @@ class RkVoiceEngine(
       speechRecognizer?.startListening(intent)
     } catch (_: Throwable) {
       isListening = false
-      scheduleRestart(1_200L)
+      if (_state.value.singleTurnActive) {
+        _state.value = _state.value.copy(singleTurnActive = false)
+        updateStatusLocked()
+      } else {
+        scheduleRestart(1_800L)
+      }
     }
   }
 
@@ -388,7 +506,10 @@ class RkVoiceEngine(
 
   private fun createRecognitionListener(): RecognitionListener {
     return object : RecognitionListener {
-      override fun onReadyForSpeech(params: Bundle?) {}
+      override fun onReadyForSpeech(params: Bundle?) {
+        consecutiveErrors = 0
+      }
+
       override fun onBeginningOfSpeech() {}
       override fun onRmsChanged(rmsdB: Float) {}
       override fun onBufferReceived(buffer: ByteArray?) {}
@@ -399,43 +520,88 @@ class RkVoiceEngine(
 
       override fun onError(error: Int) {
         isListening = false
+        val wasSingleTurn = _state.value.singleTurnActive
+        if (wasSingleTurn) {
+          _state.value = _state.value.copy(singleTurnActive = false, awaitingFollowUp = false)
+          updateStatusLocked()
+          if (!_state.value.enabled) return
+        }
         if (destroyed || !_state.value.enabled || !isForegroundActive) return
+
         when (error) {
           SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
             _state.value =
-              _state.value.copy(enabled = false, status = VoiceStatus.PERMISSION_REQUIRED)
+              _state.value.copy(
+                enabled = false,
+                singleTurnActive = false,
+                status = VoiceStatus.PERMISSION_REQUIRED,
+              )
           }
           SpeechRecognizer.ERROR_NO_MATCH,
           SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-            scheduleRestart(300L)
+            // Calm cadence prevents rapid mic ON/OFF flickering in status bar
+            scheduleRestart(1_400L)
           }
           SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
           SpeechRecognizer.ERROR_CLIENT -> {
+            consecutiveErrors++
             try {
               speechRecognizer?.destroy()
             } catch (_: Throwable) {
             }
             speechRecognizer = null
-            scheduleRestart(750L)
+            if (consecutiveErrors >= MAX_CONSECUTIVE_CLIENT_ERRORS) {
+              consecutiveErrors = 0
+              _state.value =
+                _state.value.copy(
+                  enabled = false,
+                  singleTurnActive = false,
+                  awaitingFollowUp = false,
+                  status = VoiceStatus.OFF,
+                )
+            } else {
+              scheduleRestart(1_800L)
+            }
           }
           else -> {
-            scheduleRestart(1_100L)
+            consecutiveErrors++
+            if (consecutiveErrors >= MAX_CONSECUTIVE_CLIENT_ERRORS) {
+              consecutiveErrors = 0
+              _state.value =
+                _state.value.copy(
+                  enabled = false,
+                  singleTurnActive = false,
+                  awaitingFollowUp = false,
+                  status = VoiceStatus.OFF,
+                )
+            } else {
+              scheduleRestart(1_800L)
+            }
           }
         }
       }
 
       override fun onResults(results: Bundle?) {
         isListening = false
+        consecutiveErrors = 0
         val matches =
           results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }
             ?: emptyList()
+        val wasSingleTurn = _state.value.singleTurnActive
+        val awaitingFollowUp =
+          wasSingleTurn ||
+            (_state.value.awaitingFollowUp && System.currentTimeMillis() <= followUpExpiresAtMs)
+
+        if (wasSingleTurn) {
+          _state.value = _state.value.copy(singleTurnActive = false)
+          updateStatusLocked()
+        }
+
         if (matches.isNotEmpty()) {
-          val awaitingFollowUp =
-            _state.value.awaitingFollowUp && System.currentTimeMillis() <= followUpExpiresAtMs
           onUtterance(matches, awaitingFollowUp)
         }
         if (!isSpeaking && _state.value.enabled && isForegroundActive) {
-          scheduleRestart(350L)
+          scheduleRestart(1_100L)
         }
       }
 
@@ -445,6 +611,7 @@ class RkVoiceEngine(
   }
 
   companion object {
-    private const val FOLLOW_UP_WINDOW_MS = 10_000L
+    private const val FOLLOW_UP_WINDOW_MS = 15_000L
+    private const val MAX_CONSECUTIVE_CLIENT_ERRORS = 4
   }
 }

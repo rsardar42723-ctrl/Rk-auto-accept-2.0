@@ -8,6 +8,9 @@ sealed interface RkVoiceAction {
   data class SetMaster(val enabled: Boolean) : RkVoiceAction
   data class SetUber(val enabled: Boolean) : RkVoiceAction
   data class SetPorter(val enabled: Boolean) : RkVoiceAction
+  data class SetRapido(val enabled: Boolean) : RkVoiceAction
+  data class SetYatriSathi(val enabled: Boolean) : RkVoiceAction
+  data class SetOla(val enabled: Boolean) : RkVoiceAction
   data class SetGpsTracking(val enabled: Boolean) : RkVoiceAction
   data object UnlockTrip : RkVoiceAction
   data object ReadDistanceSummary : RkVoiceAction
@@ -26,7 +29,7 @@ data class ParsedVoiceIntent(
 object RkVoiceCommandParser {
   private val wakeRegex =
     Regex(
-      """(?<![\p{L}\p{N}])(?:(?:hey|ok|hello|hi|oye|sun|suno|listen)\s+)?(?:r\s*\.?\s*k|rk|arke|ar\s+k|আর\s*কে)(?![\p{L}\p{N}])[,.:!?]*""",
+      """(?<![\p{L}\p{N}\p{M}])(?:(?:hey|ok|hello|hi|oye|sun|suno|listen|bolo|bol)\s+)?(?:r\s*\.?\s*k|rk|arke|ar\s+k|আর\s*কে|आर\s*के)(?![\p{L}\p{N}\p{M}])[,.:!?]*""",
       RegexOption.IGNORE_CASE,
     )
 
@@ -58,42 +61,64 @@ object RkVoiceCommandParser {
       )
     }
 
+    val wordCount = stripped.split(Regex("\\s+")).filter { it.isNotBlank() }.size
     val turnOn = hasOnVerb(lower)
     val turnOff = hasOffVerb(lower)
 
     val action =
       when {
-        hasAny(lower, listOf("voice off", "mic off", "chup", "silent", "kotha bondho", "voice bondho", "voice bandho", "stop listening")) ->
-          RkVoiceAction.TurnVoiceOff
+        hasAny(
+          lower,
+          listOf(
+            "voice off",
+            "mic off",
+            "chup",
+            "silent",
+            "kotha bondho",
+            "voice bondho",
+            "voice bandho",
+            "stop listening",
+            "awaz band",
+          ),
+        ) -> RkVoiceAction.TurnVoiceOff
 
-        hasAny(lower, listOf("uber")) && (turnOn || turnOff) ->
+        hasAny(lower, listOf("uber", "उबर")) && (turnOn || turnOff) && wordCount <= 6 ->
           RkVoiceAction.SetUber(enabled = turnOn && !turnOff)
 
-        hasAny(lower, listOf("porter")) && (turnOn || turnOff) ->
+        hasAny(lower, listOf("porter", "पोर्टर")) && (turnOn || turnOff) && wordCount <= 6 ->
           RkVoiceAction.SetPorter(enabled = turnOn && !turnOff)
 
-        hasAny(lower, listOf("gps", "tracking", "location", "map", "route")) && (turnOn || turnOff) ->
+        hasAny(lower, listOf("rapido", "रैपिडो", "র‍্যাপিডো", "রেপিডো")) && (turnOn || turnOff) && wordCount <= 6 ->
+          RkVoiceAction.SetRapido(enabled = turnOn && !turnOff)
+
+        hasAny(lower, listOf("yatri", "yatri sathi", "sathi", "यात्री", "যাত্রী")) && (turnOn || turnOff) && wordCount <= 6 ->
+          RkVoiceAction.SetYatriSathi(enabled = turnOn && !turnOff)
+
+        olaRegex.containsMatchIn(lower) && (turnOn || turnOff) && wordCount <= 6 ->
+          RkVoiceAction.SetOla(enabled = turnOn && !turnOff)
+
+        hasAny(lower, listOf("gps", "tracking", "location", "route")) && (turnOn || turnOff) && wordCount <= 6 ->
           RkVoiceAction.SetGpsTracking(enabled = turnOn && !turnOff)
 
-        hasAny(lower, listOf("trip finish", "trip shesh", "trip end", "unlock", "resume trip")) ->
-          RkVoiceAction.UnlockTrip
+        hasAny(lower, listOf("trip finish", "trip shesh", "trip end", "trip khatam", "unlock", "resume trip")) &&
+          wordCount <= 6 -> RkVoiceAction.UnlockTrip
 
-        hasAny(lower, listOf("master", "auto accept", "automation")) && (turnOn || turnOff) ->
+        hasAny(lower, listOf("master", "auto accept", "automation")) && (turnOn || turnOff) && wordCount <= 6 ->
           RkVoiceAction.SetMaster(enabled = turnOn && !turnOff)
 
-        hasAny(lower, listOf("km", "kilometer", "kilometre", "distance", "chola", "map", "route")) ->
+        wordCount <= 5 && hasAny(lower, listOf("km", "kilometer", "kilometre", "distance", "chola", "kitna chala")) ->
           RkVoiceAction.ReadDistanceSummary
 
-        hasAny(lower, listOf("taka", "earning", "income", "vara", "bhara", "ride", "accepted")) ->
+        wordCount <= 5 && hasAny(lower, listOf("taka", "earning", "income", "vara", "bhara", "kamaya", "kamai")) ->
           RkVoiceAction.ReadEarningsSummary
 
-        hasAny(lower, listOf("status", "report", "summary", "ki obostha", "details")) ->
+        wordCount <= 4 && hasAny(lower, listOf("status", "report", "summary", "ki obostha", "kya haal")) ->
           RkVoiceAction.ReadFullStatus
 
-        turnOn && !turnOff ->
+        wordCount <= 3 && turnOn && !turnOff ->
           RkVoiceAction.SetMaster(enabled = true)
 
-        turnOff && !turnOn ->
+        wordCount <= 3 && turnOff && !turnOn ->
           RkVoiceAction.SetMaster(enabled = false)
 
         else -> RkVoiceAction.GeneralQuery(stripped)
@@ -113,42 +138,51 @@ object RkVoiceCommandParser {
   ): String {
     return when (action) {
       RkVoiceAction.WakeGreeting ->
-        "Haan bolo, ami RK shunchi. Uber, Porter, GPS ba aajker hisab niye bolo."
+        "Haan bolo, main RK sun raha hoon. Kuch bhi poochho ya Uber, Porter, GPS control bolo."
       is RkVoiceAction.SetMaster ->
-        if (action.enabled) "Master auto accept ON kore diyechi."
-        else "Master auto accept OFF kore diyechi."
+        if (action.enabled) "Master auto accept ON kar diya hai."
+        else "Master auto accept OFF kar diya hai."
       is RkVoiceAction.SetUber ->
-        if (action.enabled) "Uber Driver auto accept ON kore diyechi."
-        else "Uber Driver OFF kore diyechi."
+        if (action.enabled) "Uber Driver auto accept ON kar diya hai."
+        else "Uber Driver OFF kar diya hai."
       is RkVoiceAction.SetPorter ->
-        if (action.enabled) "Porter Partner auto accept ON kore diyechi."
-        else "Porter Partner OFF kore diyechi."
+        if (action.enabled) "Porter Partner auto accept ON kar diya hai."
+        else "Porter Partner OFF kar diya hai."
+      is RkVoiceAction.SetRapido ->
+        if (action.enabled) "Rapido Captain auto accept ON kar diya hai."
+        else "Rapido Captain OFF kar diya hai."
+      is RkVoiceAction.SetYatriSathi ->
+        if (action.enabled) "Yatri Sathi auto accept ON kar diya hai."
+        else "Yatri Sathi OFF kar diya hai."
+      is RkVoiceAction.SetOla ->
+        if (action.enabled) "Ola Driver auto accept ON kar diya hai."
+        else "Ola Driver OFF kar diya hai."
       is RkVoiceAction.SetGpsTracking ->
         when {
-          !action.enabled -> "GPS route tracking OFF kore diyechi."
-          !locationGranted -> "GPS chalu korte age Location permission allow koro."
-          else -> "All day GPS route tracking ON kore diyechi."
+          !action.enabled -> "GPS route tracking OFF kar diya hai."
+          !locationGranted -> "GPS chalu karne ke liye pehle Location permission allow karo."
+          else -> "All day GPS route tracking ON kar diya hai."
         }
       RkVoiceAction.UnlockTrip ->
-        "Trip lock unlock kore diyechi. Ekhon abar notun vara accept korbe."
+        "Trip lock unlock kar diya hai. Ab dobara naye rides accept honge."
       RkVoiceAction.ReadDistanceSummary -> {
         val km = String.format(Locale.US, "%.1f", snapshot.todayDistanceKm)
-        "Aaj total $km kilometer chola hoyeche."
+        "Aaj total $km kilometer chala hai."
       }
       RkVoiceAction.ReadEarningsSummary -> {
         val rs = snapshot.todayEarnedInr.toInt()
-        "Aaj ${snapshot.todayAcceptedCount} ta ride accept hoyeche, total earning $rs taka."
+        "Aaj ${snapshot.todayAcceptedCount} ride accept hui hai, total kamai $rs rupaye hai."
       }
       RkVoiceAction.ReadFullStatus -> {
         val km = String.format(Locale.US, "%.1f", snapshot.todayDistanceKm)
         val rs = snapshot.todayEarnedInr.toInt()
         val masterText = if (snapshot.masterEnabled) "ON" else "OFF"
-        "Master $masterText ache. Aaj ${snapshot.todayAcceptedCount} ta ride, $rs taka, ar $km kilometer chola hoyeche."
+        "Master $masterText hai. Aaj ${snapshot.todayAcceptedCount} ride, $rs rupaye aur $km kilometer hua hai."
       }
       RkVoiceAction.TurnVoiceOff ->
-        "Thik ache, RK voice OFF korchi."
+        "Thik hai, RK voice OFF kar raha hoon."
       is RkVoiceAction.GeneralQuery ->
-        "Thik ache, RK check korche."
+        "Thik hai, RK dekh raha hai."
     }
   }
 
@@ -165,11 +199,33 @@ object RkVoiceCommandParser {
   }
 
   private val GREETING_ONLY_FILLERS =
-    setOf("bolo", "suno", "shuno", "listen", "kothay", "acho", "bhai", "boss", "hi", "hello", "ji")
+    setOf(
+      "bolo",
+      "suno",
+      "shuno",
+      "listen",
+      "kothay",
+      "acho",
+      "bhai",
+      "boss",
+      "hi",
+      "hello",
+      "ji",
+      "haan",
+      "सुनो",
+      "बोलो",
+      "हाँ",
+      "শোনো",
+      "বলো",
+    )
 
-  private val onRegex = Regex("""\b(?:on|start|chalu|chalao|enable|activate|open)\b""", RegexOption.IGNORE_CASE)
-  private val offRegex = Regex("""\b(?:off|stop|bandho|bondho|disable|close|thama)\b""", RegexOption.IGNORE_CASE)
+  private val onRegex =
+    Regex("""\b(?:on|start|chalu|chalao|enable|activate|open|karo|shuru)\b""", RegexOption.IGNORE_CASE)
+  private val offRegex =
+    Regex("""\b(?:off|stop|band|bandh|bandho|bondho|disable|close|thama)\b""", RegexOption.IGNORE_CASE)
+  private val olaRegex =
+    Regex("""(?<![\p{L}\p{N}\p{M}])(?:ola|ओला|ওলা)(?![\p{L}\p{N}\p{M}])""", RegexOption.IGNORE_CASE)
 
-  private val ON_VERBS = listOf("chalao", "chalu")
-  private val OFF_VERBS = listOf("bondho", "bandho", "thama")
+  private val ON_VERBS = listOf("chalao", "chalu", "शुरू", "चालू")
+  private val OFF_VERBS = listOf("bondho", "bandho", "thama", "बंद")
 }

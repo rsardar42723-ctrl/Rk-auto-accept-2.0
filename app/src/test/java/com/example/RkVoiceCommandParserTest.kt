@@ -51,6 +51,9 @@ class RkVoiceCommandParserTest {
 
     val bengali = RkVoiceCommandParser.parse("আর কে শোনো")
     assertNotNull(bengali)
+
+    val hindi = RkVoiceCommandParser.parse("आर के सुनो")
+    assertEquals(RkVoiceAction.WakeGreeting, hindi?.action)
   }
 
   @Test
@@ -72,6 +75,22 @@ class RkVoiceCommandParserTest {
       RkVoiceCommandParser.parse("RK Porter off")?.action,
     )
     assertEquals(
+      RkVoiceAction.SetRapido(true),
+      RkVoiceCommandParser.parse("RK Rapido on kor")?.action,
+    )
+    assertEquals(
+      RkVoiceAction.SetYatriSathi(false),
+      RkVoiceCommandParser.parse("RK Yatri Sathi off karo")?.action,
+    )
+    assertEquals(
+      RkVoiceAction.SetOla(true),
+      RkVoiceCommandParser.parse("RK Ola on kor")?.action,
+    )
+    assertEquals(
+      RkVoiceAction.SetOla(false),
+      RkVoiceCommandParser.parse("RK Ola bondho kor")?.action,
+    )
+    assertEquals(
       RkVoiceAction.SetGpsTracking(false),
       RkVoiceCommandParser.parse("RK GPS tracking off koro")?.action,
     )
@@ -90,14 +109,14 @@ class RkVoiceCommandParserTest {
   }
 
   @Test
-  fun `parses km earning status summaries and general AI queries`() {
+  fun `parses km earning status summaries and routes open ended talk to Gemini`() {
     assertEquals(
       RkVoiceAction.ReadDistanceSummary,
-      RkVoiceCommandParser.parse("RK aaj koto km chola hoyeche")?.action,
+      RkVoiceCommandParser.parse("RK aaj kitna chala")?.action,
     )
     assertEquals(
       RkVoiceAction.ReadEarningsSummary,
-      RkVoiceCommandParser.parse("RK aaj koto taka earning")?.action,
+      RkVoiceCommandParser.parse("RK aaj koto taka")?.action,
     )
     assertEquals(
       RkVoiceAction.ReadFullStatus,
@@ -105,6 +124,12 @@ class RkVoiceCommandParserTest {
     )
     val general = RkVoiceCommandParser.parse("RK aajker target 2000 kore de")
     assertEquals(RkVoiceAction.GeneralQuery("aajker target 2000 kore de"), general?.action)
+
+    val conversation = RkVoiceCommandParser.parse("RK aaj mere saath baat karo aur ek joke sunao")
+    assertEquals(
+      RkVoiceAction.GeneralQuery("aaj mere saath baat karo aur ek joke sunao"),
+      conversation?.action,
+    )
   }
 
   @Test

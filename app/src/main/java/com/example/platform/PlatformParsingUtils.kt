@@ -167,10 +167,15 @@ internal object PlatformParsingUtils {
     // 3. Check standard Accept buttons (supports TextView inside clickable container or Compose nodes)
     for ((node, ancestors) in nodesWithAncestors) {
       val label = nodeLabel(node) ?: continue
-      val matches = buttonLabels.any { target ->
-        label.equals(target, ignoreCase = true) ||
-          (label.contains(target, ignoreCase = true) && !label.contains("slide", ignoreCase = true) && !label.contains("swipe", ignoreCase = true))
-      }
+      val matches =
+        !label.contains("slide", ignoreCase = true) &&
+          !label.contains("swipe", ignoreCase = true) &&
+          !label.contains("decline", ignoreCase = true) &&
+          !label.contains("cancel", ignoreCase = true) &&
+          buttonLabels.any { target ->
+            label.equals(target, ignoreCase = true) ||
+              Regex("""\b${Regex.escape(target)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(label)
+          }
       if (!matches) continue
 
       val clickableAncestor = ancestors.lastOrNull { it.isClickable }

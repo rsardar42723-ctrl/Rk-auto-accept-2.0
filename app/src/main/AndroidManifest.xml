@@ -18,6 +18,14 @@
         <package android:name="com.ubercab.driver" />
         <package android:name="com.theporter.android.driverapp" />
         <package android:name="com.porter.driver" />
+        <package android:name="in.juspay.yatrisathipartner" />
+        <package android:name="in.juspay.nammayatripartner" />
+        <package android:name="in.yatrisathi.driver" />
+        <package android:name="com.yatrisathi.driver" />
+        <package android:name="com.olacabs.driver" />
+        <package android:name="com.olacabs.oladriver" />
+        <package android:name="com.ola.driver" />
+        <package android:name="in.olacabs.driver" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

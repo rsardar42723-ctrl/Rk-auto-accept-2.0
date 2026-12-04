@@ -189,8 +189,164 @@ class PlatformModulesTest {
   }
 
   @Test
-  fun `rapido and ola packages are not claimed or handled`() {
-    assertNull(PlatformHandlerRegistry.forPackageName("com.rapido.captain"))
-    assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.driver"))
+  fun `rapido captain detects ride offer slide or accept and verifies screen`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
+
+    val rapidoTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike"),
+            UiNodeSnapshot(text = "₹145"),
+            UiNodeSnapshot(text = "Pickup: 1.4 km away"),
+            UiNodeSnapshot(text = "Drop: 8.5 km"),
+            UiNodeSnapshot(
+              text = "Slide to Accept",
+              className = "android.widget.FrameLayout",
+              isClickable = true,
+              bounds = Rect(60, 1780, 1020, 1920),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(rapidoTree)
+    assertNotNull(offer)
+    assertEquals(PlatformType.RAPIDO_CAPTAIN, offer!!.platform)
+    assertEquals(145.0, offer.fareInr, 0.01)
+    assertEquals("Bike", offer.bookingType)
+    assertTrue(handler.findAcceptAction(rapidoTree) is AcceptActionTarget.SlideGesture)
+
+    val activeTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Reached Pickup"),
+            UiNodeSnapshot(text = "Start Ride"),
+          ),
+      )
+    assertTrue(handler.verifyAcceptance(activeTree, offer) is AcceptanceVerification.ConfirmedAccepted)
+
+    val idleTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "You are online"),
+            UiNodeSnapshot(text = "Looking for orders"),
+          ),
+      )
+    assertTrue(handler.isTripCompletedOrIdle(idleTree))
+  }
+
+  @Test
+  fun `yatri sathi detects ride offer button or slide and verifies active and idle screens`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.YATRI_SATHI)
+
+    val yatriTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Yatri Sathi • AC Cab"),
+            UiNodeSnapshot(text = "₹230"),
+            UiNodeSnapshot(text = "1.8 km away"),
+            UiNodeSnapshot(text = "Drop 11.2 km"),
+            UiNodeSnapshot(
+              text = "Accept",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(100, 1760, 980, 1900),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(yatriTree)
+    assertNotNull(offer)
+    assertEquals(PlatformType.YATRI_SATHI, offer!!.platform)
+    assertEquals("AC Cab", offer.bookingType)
+    assertTrue(handler.findAcceptAction(yatriTree) is AcceptActionTarget.ClickNode)
+
+    val activeTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Go to Pickup"),
+            UiNodeSnapshot(text = "Enter OTP"),
+          ),
+      )
+    assertTrue(handler.verifyAcceptance(activeTree, offer) is AcceptanceVerification.ConfirmedAccepted)
+
+    val idleTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Trip completed"),
+            UiNodeSnapshot(text = "Searching for rides"),
+          ),
+      )
+    assertTrue(handler.isTripCompletedOrIdle(idleTree))
+  }
+
+  @Test
+  fun `ola driver detects booking offer button or slide and verifies active and idle screens`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.OLA_DRIVER)
+
+    val olaTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Prime Sedan"),
+            UiNodeSnapshot(text = "₹320"),
+            UiNodeSnapshot(text = "Pickup: 1.6 km away"),
+            UiNodeSnapshot(text = "Drop: 14.0 km"),
+            UiNodeSnapshot(
+              text = "Accept Booking",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(90, 1780, 990, 1920),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(olaTree)
+    assertNotNull(offer)
+    assertEquals(PlatformType.OLA_DRIVER, offer!!.platform)
+    assertEquals("Prime Sedan", offer.bookingType)
+    assertTrue(handler.findAcceptAction(olaTree) is AcceptActionTarget.ClickNode)
+
+    val activeTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Reached Pickup"),
+            UiNodeSnapshot(text = "Start Trip"),
+          ),
+      )
+    assertTrue(handler.verifyAcceptance(activeTree, offer) is AcceptanceVerification.ConfirmedAccepted)
+
+    val idleTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "On Duty"),
+            UiNodeSnapshot(text = "Trip completed"),
+          ),
+      )
+    assertTrue(handler.isTripCompletedOrIdle(idleTree))
+  }
+
+  @Test
+  fun `registry claims rapido yatri sathi and ola driver packages while ignoring unrelated apps`() {
+    assertEquals(
+      PlatformType.RAPIDO_CAPTAIN,
+      PlatformHandlerRegistry.forPackageName("com.rapido.captain")?.platform,
+    )
+    assertEquals(
+      PlatformType.YATRI_SATHI,
+      PlatformHandlerRegistry.forPackageName("in.juspay.yatrisathipartner")?.platform,
+    )
+    assertEquals(
+      PlatformType.OLA_DRIVER,
+      PlatformHandlerRegistry.forPackageName("com.olacabs.driver")?.platform,
+    )
+    assertNull(PlatformHandlerRegistry.forPackageName("com.whatsapp"))
   }
 }

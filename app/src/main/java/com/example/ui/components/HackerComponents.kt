@@ -32,10 +32,12 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LocalTaxi
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -593,11 +595,17 @@ fun PlatformModuleRow(
     when (platform) {
       PlatformType.UBER_DRIVER -> Icons.Filled.DirectionsCar
       PlatformType.PORTER_PARTNER -> Icons.Filled.LocalShipping
+      PlatformType.RAPIDO_CAPTAIN -> Icons.Filled.TwoWheeler
+      PlatformType.YATRI_SATHI -> Icons.Filled.LocalTaxi
+      PlatformType.OLA_DRIVER -> Icons.Filled.LocalTaxi
     }
   val capabilityText =
     when (platform) {
       PlatformType.UBER_DRIVER -> "Standard Accept & Trip Radar Match • Verified Screen"
       PlatformType.PORTER_PARTNER -> "Accept Order & Swipe Slider • 2W / 3W / Mini Truck"
+      PlatformType.RAPIDO_CAPTAIN -> "Accept & Slide to Accept • Bike / Auto / Cab / Parcel"
+      PlatformType.YATRI_SATHI -> "Accept Ride & Slide • Auto / Cab / Kolkata Driver"
+      PlatformType.OLA_DRIVER -> "Accept & Slide Booking • Mini / Sedan / Auto / Bike"
     }
 
   Surface(

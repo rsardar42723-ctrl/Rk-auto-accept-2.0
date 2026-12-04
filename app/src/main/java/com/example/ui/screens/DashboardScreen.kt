@@ -106,7 +106,7 @@ fun DashboardScreen(
             modifier = Modifier.testTag("brand_title"),
           )
           Text(
-            text = "DISPATCH KERNEL // UBER • PORTER",
+            text = "UBER • PORTER • RAPIDO • YATRI • OLA",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
           )
@@ -116,9 +116,10 @@ fun DashboardScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          val voiceActive = voiceState.enabled
+          val voiceActive = voiceState.enabled || voiceState.singleTurnActive
           val chipAccent =
             when (voiceState.status) {
+              VoiceStatus.LISTENING_SINGLE,
               VoiceStatus.AWAITING_COMMAND,
               VoiceStatus.SPEAKING -> NeonGreen
               VoiceStatus.LISTENING_WAKE_WORD -> CyberCyan
@@ -172,6 +173,7 @@ fun DashboardScreen(
                   text =
                     when (voiceState.status) {
                       VoiceStatus.SPEAKING -> "RK"
+                      VoiceStatus.LISTENING_SINGLE -> "TALK"
                       VoiceStatus.AWAITING_COMMAND -> "GO"
                       VoiceStatus.LISTENING_WAKE_WORD -> "RK"
                       VoiceStatus.PERMISSION_REQUIRED -> "MIC"

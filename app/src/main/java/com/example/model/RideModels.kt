@@ -23,6 +23,37 @@ enum class PlatformType(
         "com.porter.partner",
         "in.porter.partner",
       ),
+  ),
+  RAPIDO_CAPTAIN(
+    displayName = "Rapido Captain",
+    shortTag = "RAPIDO",
+    packageNames =
+      setOf(
+        "com.rapido.captain",
+        "com.rapido.captain.beta",
+      ),
+  ),
+  YATRI_SATHI(
+    displayName = "Yatri Sathi",
+    shortTag = "YATRI",
+    packageNames =
+      setOf(
+        "in.juspay.yatrisathipartner",
+        "in.juspay.nammayatripartner",
+        "in.yatrisathi.driver",
+        "com.yatrisathi.driver",
+      ),
+  ),
+  OLA_DRIVER(
+    displayName = "Ola Driver",
+    shortTag = "OLA",
+    packageNames =
+      setOf(
+        "com.olacabs.driver",
+        "com.olacabs.oladriver",
+        "com.ola.driver",
+        "in.olacabs.driver",
+      ),
   );
 
   companion object {

@@ -24,6 +24,9 @@ object PlatformHandlerRegistry {
     listOf(
       UberDriverHandler(),
       PorterPartnerHandler(),
+      RapidoCaptainHandler(),
+      YatriSathiHandler(),
+      OlaDriverHandler(),
     )
 
   fun forPlatform(platform: PlatformType): PlatformAutomationHandler {
