@@ -1,6 +1,6 @@
 {
   "name": "RK Auto Accept 2.0",
-  "description": "Dark neon ride-offer automation assistant for Rapido Captain, Uber Driver, and Porter Partner.",
+  "description": "Ride-offer auto-accept and route tracker for Uber Driver, Porter Partner, Rapido Captain, Yatri Sathi, and Ola Driver.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
