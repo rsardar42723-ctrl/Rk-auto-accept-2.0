@@ -68,6 +68,7 @@ fun DashboardScreen(
   tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
   lastError: String?,
+  lastScanNote: String? = null,
   onToggleMaster: () -> Unit,
   onTogglePlatform: (PlatformType) -> Unit,
   onToggleTripCompletionLock: (Boolean) -> Unit,
@@ -235,6 +236,14 @@ fun DashboardScreen(
           ) {
             Text("RESET DAY", style = MaterialTheme.typography.labelSmall, color = CyberCyan)
           }
+        }
+        if (!lastScanNote.isNullOrBlank()) {
+          Text(
+            text = lastScanNote,
+            style = MaterialTheme.typography.labelSmall,
+            color = CyberCyan,
+            modifier = Modifier.testTag("last_scan_note"),
+          )
         }
       }
     }

@@ -58,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -506,6 +508,7 @@ private fun DarkRouteMapCanvasCard(
                 image = bmp,
                 dstOffset = IntOffset(left, top),
                 dstSize = IntSize(tileSizePx + 1, tileSizePx + 1),
+                colorFilter = darkMapTileFilter,
               )
             } else {
               drawLine(
@@ -684,9 +687,21 @@ private fun MapControlButton(
   }
 }
 
+private val darkMapTileFilter =
+  ColorFilter.colorMatrix(
+    ColorMatrix(
+      floatArrayOf(
+        -0.88f, 0f, 0f, 0f, 228f,
+        0f, -0.82f, 0f, 0f, 222f,
+        0f, 0f, -0.86f, 0f, 226f,
+        0f, 0f, 0f, 1f, 0f,
+      ),
+    ),
+  )
+
 private class OsmTileCache(context: Context) {
   private val memoryCache = LruCache<String, ImageBitmap>(72)
-  private val diskDir = File(context.cacheDir, "osm_dark_tiles").apply { mkdirs() }
+  private val diskDir = File(context.cacheDir, "osm_v2_dark_tiles").apply { mkdirs() }
 
   fun getCached(z: Int, x: Int, y: Int): ImageBitmap? {
     return memoryCache.get("$z/$x/$y")
@@ -705,11 +720,11 @@ private class OsmTileCache(context: Context) {
     }
 
     return@withContext try {
-      val url = URL("https://basemaps.cartocdn.com/dark_all/$z/$x/$y.png")
+      val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
       val conn = (url.openConnection() as HttpURLConnection).apply {
         connectTimeout = 5000
         readTimeout = 5000
-        setRequestProperty("User-Agent", "RKAutoAccept/2.0 (Android)")
+        setRequestProperty("User-Agent", "RKAutoAccept/2.0 (https://github.com/rk-auto-accept)")
       }
       if (conn.responseCode == 200) {
         val bytes = conn.inputStream.use { it.readBytes() }

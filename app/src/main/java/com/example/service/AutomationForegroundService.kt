@@ -25,11 +25,20 @@ import com.example.model.AutomationStatus
 import com.example.notify.NotificationHelper
 import com.example.util.PermissionChecker
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class AutomationForegroundService : Service() {
 
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private var statusObserverJob: Job? = null
   private var windowManager: WindowManager? = null
-  private var floatingRkView: View? = null
+  private var floatingRkView: TextView? = null
   private var layoutParams: WindowManager.LayoutParams? = null
   private var stoppedByUser = false
 
@@ -60,6 +69,8 @@ class AutomationForegroundService : Service() {
   }
 
   override fun onDestroy() {
+    statusObserverJob?.cancel()
+    serviceScope.cancel()
     removeFloatingOverlay()
     val repo = SettingsRepository.getInstance(this)
     if (!stoppedByUser && repo.masterEnabled.value) {
@@ -184,6 +195,7 @@ class AutomationForegroundService : Service() {
     try {
       wm.addView(rkBadge, params)
       floatingRkView = rkBadge
+      startFloatingBadgeStatusObserver()
     } catch (_: Throwable) {
       floatingRkView = null
       NotificationHelper.notifyAutomationStoppedOrFailed(
@@ -194,7 +206,43 @@ class AutomationForegroundService : Service() {
     }
   }
 
-  private fun createFloatingRkView(): View {
+  private fun startFloatingBadgeStatusObserver() {
+    statusObserverJob?.cancel()
+    val repo = SettingsRepository.getInstance(this)
+    statusObserverJob =
+      serviceScope.launch {
+        repo.automationStatus.collectLatest { status ->
+          applyBadgeStyle(status)
+        }
+      }
+  }
+
+  private fun applyBadgeStyle(status: AutomationStatus) {
+    val badge = floatingRkView ?: return
+    val strokeHex =
+      when (status) {
+        AutomationStatus.TRIP_LOCKED -> "#8800E5FF"
+        AutomationStatus.PERMISSION_REQUIRED, AutomationStatus.ERROR -> "#AAFFAB00"
+        else -> "#7A00FF66"
+      }
+    val textHex =
+      when (status) {
+        AutomationStatus.TRIP_LOCKED -> "#EE00E5FF"
+        AutomationStatus.PERMISSION_REQUIRED, AutomationStatus.ERROR -> "#EEFFAB00"
+        else -> "#CC00FF66"
+      }
+    badge.text =
+      when (status) {
+        AutomationStatus.TRIP_LOCKED -> "LOCK"
+        AutomationStatus.PERMISSION_REQUIRED -> "RK!"
+        else -> "RK"
+      }
+    badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (status == AutomationStatus.TRIP_LOCKED) 12f else 17f)
+    badge.setTextColor(Color.parseColor(textHex))
+    (badge.background as? GradientDrawable)?.setStroke(dpToPx(2f), Color.parseColor(strokeHex))
+  }
+
+  private fun createFloatingRkView(): TextView {
     val badgeBackground =
       GradientDrawable(
         GradientDrawable.Orientation.TL_BR,

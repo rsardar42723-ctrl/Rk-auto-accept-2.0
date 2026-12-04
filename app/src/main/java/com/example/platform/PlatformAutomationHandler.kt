@@ -34,7 +34,7 @@ object PlatformHandlerRegistry {
   }
 
   fun forPackageName(packageName: String?): PlatformAutomationHandler? {
-    if (packageName.isNullOrBlank()) return null
-    return handlers.firstOrNull { packageName in it.supportedPackageNames }
+    val platform = PlatformType.fromPackageName(packageName) ?: return null
+    return forPlatform(platform)
   }
 }

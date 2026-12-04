@@ -11,7 +11,23 @@ class UberDriverHandler : PlatformAutomationHandler {
   override val supportedPackageNames: Set<String> = platform.packageNames
 
   private val offerCues =
-    listOf("accept", "match", "trip radar", "pickup", "drop-off", "drop", "min", "away", "exclusive", "uber", "rs", "₹")
+    listOf(
+      "accept",
+      "confirm",
+      "match",
+      "trip radar",
+      "saver",
+      "cash payment",
+      "pickup",
+      "drop-off",
+      "drop",
+      "min",
+      "away",
+      "exclusive",
+      "uber",
+      "rs",
+      "₹",
+    )
   private val buttonLabels =
     listOf(
       "Accept",
@@ -25,7 +41,7 @@ class UberDriverHandler : PlatformAutomationHandler {
     )
   private val matchLabels = listOf("Match", "Tap to match", "Confirm match")
   private val bookingKeywords =
-    listOf("Trip Radar", "UberGo", "Go Sedan", "Premier", "UberAuto", "Uber Moto", "Moto", "Auto", "Package", "Connect", "XL")
+    listOf("Trip Radar", "Saver", "UberGo", "Go Sedan", "Premier", "UberAuto", "Uber Moto", "Moto", "Auto", "Package", "Connect", "XL")
   private val activeRideCues =
     listOf(
       "picking up",

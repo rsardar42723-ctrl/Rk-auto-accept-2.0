@@ -19,6 +19,8 @@ class OlaDriverHandler : PlatformAutomationHandler {
       "ola",
       "booking",
       "new booking",
+      "add-on",
+      "cash",
       "pickup",
       "drop",
       "away",

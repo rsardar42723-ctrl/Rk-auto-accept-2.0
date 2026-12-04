@@ -2,8 +2,10 @@ package com.example.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.data.SettingsRepository
@@ -22,9 +24,11 @@ import com.example.platform.PlatformHandlerRegistry
 import com.example.service.AutomationForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,6 +39,7 @@ class RideAccessibilityService : AccessibilityService() {
   private val duplicateGuard = DuplicateOfferGuard()
 
   private lateinit var repository: SettingsRepository
+  private var overlayPollJob: Job? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -43,6 +48,39 @@ class RideAccessibilityService : AccessibilityService() {
       repository.updateStatus(
         if (repository.isTripLockBlockingOffers()) AutomationStatus.TRIP_LOCKED else AutomationStatus.ACTIVE_MONITORING,
       )
+    }
+    startOverlayPollLoop()
+  }
+
+  private fun startOverlayPollLoop() {
+    overlayPollJob?.cancel()
+    overlayPollJob =
+      serviceScope.launch {
+        while (isActive) {
+          delay(OVERLAY_POLL_INTERVAL_MS)
+          if (!::repository.isInitialized) continue
+          if (!repository.masterEnabled.value) continue
+          if (repository.isTripLockBlockingOffers()) continue
+          if (!isDeviceInteractive()) continue
+
+          val config = repository.filterConfig.value
+          val match = scanWindowsForOffers(event = null, enabledPlatforms = config.enabledPlatforms) ?: continue
+          val (handler, offer) = match
+          if (duplicateGuard.tryAcquire(offer)) {
+            launch {
+              processDetectedOffer(handler, offer)
+            }
+          }
+        }
+      }
+  }
+
+  private fun isDeviceInteractive(): Boolean {
+    return try {
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isInteractive != false
+    } catch (_: Throwable) {
+      true
     }
   }
 
@@ -60,7 +98,7 @@ class RideAccessibilityService : AccessibilityService() {
       return
     }
 
-    val match = findActiveOfferAcrossWindows(event, config.enabledPlatforms) ?: return
+    val match = scanWindowsForOffers(event, config.enabledPlatforms) ?: return
     val (handler, offer) = match
 
     if (!duplicateGuard.tryAcquire(offer)) {
@@ -84,6 +122,7 @@ class RideAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    overlayPollJob?.cancel()
     serviceScope.cancel()
     super.onDestroy()
   }
@@ -97,9 +136,8 @@ class RideAccessibilityService : AccessibilityService() {
     if (System.currentTimeMillis() - lockState.lockedAtMs < TRIP_UNLOCK_GRACE_MS) return
 
     val targetPlatforms = lockState.platform?.let { setOf(it) } ?: enabledPlatforms
-    val roots = collectCandidateRoots(event, targetPlatforms)
-    for (root in roots) {
-      val pkg = root.packageName?.toString() ?: continue
+    val candidates = collectCandidateRoots(event, targetPlatforms)
+    for ((root, pkg) in candidates) {
       val handler = PlatformHandlerRegistry.forPackageName(pkg) ?: continue
       if (handler.platform !in targetPlatforms) continue
       val snapshot = captureSnapshot(root, depth = 0)
@@ -110,19 +148,36 @@ class RideAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun collectCandidateRoots(
-    event: AccessibilityEvent,
-    platforms: Set<PlatformType>,
-  ): Collection<AccessibilityNodeInfo> {
-    val candidateRoots = LinkedHashMap<Int, AccessibilityNodeInfo>()
+  private fun resolveNodePackageName(
+    node: AccessibilityNodeInfo?,
+    depth: Int = 0,
+    fallbackPkg: String? = null,
+  ): String? {
+    if (node == null) return fallbackPkg
+    val direct = node.packageName?.toString()?.takeIf { it.isNotBlank() }
+    if (direct != null) return direct
+    if (depth < 6) {
+      for (i in 0 until node.childCount.coerceAtMost(8)) {
+        val childPkg = resolveNodePackageName(node.getChild(i), depth + 1, null)
+        if (!childPkg.isNullOrBlank()) return childPkg
+      }
+    }
+    return fallbackPkg?.takeIf { it.isNotBlank() }
+  }
 
-    fun addIfMatches(root: AccessibilityNodeInfo?, fallbackWindowId: Int) {
+  private fun collectCandidateRoots(
+    event: AccessibilityEvent?,
+    platforms: Set<PlatformType>,
+  ): List<Pair<AccessibilityNodeInfo, String>> {
+    val candidateRoots = LinkedHashMap<Int, Pair<AccessibilityNodeInfo, String>>()
+
+    fun addIfMatches(root: AccessibilityNodeInfo?, fallbackWindowId: Int, fallbackPkg: String? = null) {
       if (root == null) return
-      val pkg = root.packageName?.toString()
+      val pkg = resolveNodePackageName(root, fallbackPkg = fallbackPkg) ?: return
       val handler = PlatformHandlerRegistry.forPackageName(pkg)
       if (handler != null && handler.platform in platforms) {
         val key = if (fallbackWindowId >= 0) fallbackWindowId else System.identityHashCode(root)
-        candidateRoots.putIfAbsent(key, root)
+        candidateRoots.putIfAbsent(key, root to pkg)
       }
     }
 
@@ -138,29 +193,30 @@ class RideAccessibilityService : AccessibilityService() {
       addIfMatches(activeRoot, activeRoot.windowId)
     }
 
-    val eventPkg = event.packageName?.toString()
-    val eventHandler = PlatformHandlerRegistry.forPackageName(eventPkg)
-    if (eventHandler != null && eventHandler.platform in platforms) {
-      event.source?.let { src ->
-        var top = src
-        while (top.parent != null) {
-          top = top.parent
+    if (event != null) {
+      val eventPkg = event.packageName?.toString()
+      val eventHandler = PlatformHandlerRegistry.forPackageName(eventPkg)
+      if (eventHandler != null && eventHandler.platform in platforms) {
+        event.source?.let { src ->
+          var top = src
+          while (top.parent != null) {
+            top = top.parent
+          }
+          addIfMatches(top, top.windowId, eventPkg)
         }
-        addIfMatches(top, top.windowId)
       }
     }
 
-    return candidateRoots.values
+    return candidateRoots.values.toList()
   }
 
-  private fun findActiveOfferAcrossWindows(
-    event: AccessibilityEvent,
+  private fun scanWindowsForOffers(
+    event: AccessibilityEvent?,
     enabledPlatforms: Set<PlatformType>,
   ): Pair<PlatformAutomationHandler, RideOffer>? {
     val candidateRoots = collectCandidateRoots(event, enabledPlatforms)
 
-    for (root in candidateRoots) {
-      val pkg = root.packageName?.toString() ?: continue
+    for ((root, pkg) in candidateRoots) {
       val handler = PlatformHandlerRegistry.forPackageName(pkg) ?: continue
       if (handler.platform !in enabledPlatforms) continue
 
@@ -177,7 +233,8 @@ class RideAccessibilityService : AccessibilityService() {
     val matches = LinkedHashMap<Int, AccessibilityNodeInfo>()
     fun addIfMatches(root: AccessibilityNodeInfo?, windowId: Int) {
       if (root == null) return
-      val handler = PlatformHandlerRegistry.forPackageName(root.packageName?.toString())
+      val pkg = resolveNodePackageName(root)
+      val handler = PlatformHandlerRegistry.forPackageName(pkg)
       if (handler?.platform == platform) {
         val key = if (windowId >= 0) windowId else System.identityHashCode(root)
         matches.putIfAbsent(key, root)
@@ -211,6 +268,10 @@ class RideAccessibilityService : AccessibilityService() {
 
       if (!evaluation.matched) {
         repository.recordIgnoredOffer()
+        val reason = evaluation.failureReasons.firstOrNull() ?: "Filter mismatch"
+        repository.updateLastScanNote(
+          "Skipped ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} ($reason)",
+        )
         if (config.stopOnDailyTarget && stats.earnedInr >= config.dailyEarningTargetInr) {
           repository.setMasterEnabled(false)
           repository.updateStatus(AutomationStatus.TARGET_REACHED)
@@ -220,6 +281,10 @@ class RideAccessibilityService : AccessibilityService() {
         }
         return
       }
+
+      repository.updateLastScanNote(
+        "Accepting ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} (${offer.bookingType})",
+      )
 
       if (config.soundAlertEnabled) {
         SoundAlertPlayer.playMatchChime()
@@ -259,7 +324,7 @@ class RideAccessibilityService : AccessibilityService() {
           break
         }
         if (pendingCandidate != null) {
-          delay(250L)
+          delay(220L)
           continue
         }
         break
@@ -267,6 +332,9 @@ class RideAccessibilityService : AccessibilityService() {
 
       if (actionTarget == null || actionTarget is AcceptActionTarget.PendingDelayed) {
         duplicateGuard.releaseCooldown(offer)
+        repository.updateLastScanNote(
+          "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Accept button not ready",
+        )
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
       }
@@ -277,32 +345,56 @@ class RideAccessibilityService : AccessibilityService() {
         }
       if (!dispatched) {
         duplicateGuard.releaseCooldown(offer)
+        repository.updateLastScanNote(
+          "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Tap dispatch failed",
+        )
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
       }
 
       repository.updateStatus(AutomationStatus.VERIFYING_ACCEPTANCE)
       val verification = verifyResultingScreen(handler, offer, actionTarget)
-      if (verification is AcceptanceVerification.ConfirmedAccepted) {
-        repository.recordAcceptedRide(offer.fareInr)
-        if (config.tripCompletionLockEnabled) {
-          repository.lockActiveTrip(offer.platform, offer.fareInr)
-        }
-        NotificationHelper.notifyRideAccepted(
-          context = this,
-          offer = offer,
-          verificationNote = verification.evidence,
-          isSimulated = false,
-        )
-        val updatedStats = repository.dailyStats.value
-        if (config.stopOnDailyTarget && updatedStats.earnedInr >= config.dailyEarningTargetInr) {
-          repository.setMasterEnabled(false)
-          repository.updateStatus(AutomationStatus.TARGET_REACHED)
-          AutomationForegroundService.stop(
-            this,
-            "Daily earning target ₹${config.dailyEarningTargetInr.toInt()} reached!",
+      when (verification) {
+        is AcceptanceVerification.OfferStillActive -> {
+          duplicateGuard.releaseCooldown(offer)
+          repository.updateLastScanNote(
+            "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Offer still open, retrying",
           )
-          return
+        }
+        is AcceptanceVerification.ConfirmedAccepted -> {
+          repository.recordAcceptedRide(offer.fareInr)
+          repository.updateLastScanNote(
+            "Accepted ${offer.platform.shortTag} ₹${offer.fareInr.toInt()}",
+          )
+          if (config.tripCompletionLockEnabled) {
+            repository.lockActiveTrip(offer.platform, offer.fareInr)
+          }
+          NotificationHelper.notifyRideAccepted(
+            context = this,
+            offer = offer,
+            verificationNote = verification.evidence,
+            isSimulated = false,
+          )
+          val updatedStats = repository.dailyStats.value
+          if (config.stopOnDailyTarget && updatedStats.earnedInr >= config.dailyEarningTargetInr) {
+            repository.setMasterEnabled(false)
+            repository.updateStatus(AutomationStatus.TARGET_REACHED)
+            AutomationForegroundService.stop(
+              this,
+              "Daily earning target ₹${config.dailyEarningTargetInr.toInt()} reached!",
+            )
+            return
+          }
+        }
+        is AcceptanceVerification.ExpiredOrTaken -> {
+          repository.updateLastScanNote(
+            "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: ${verification.reason}",
+          )
+        }
+        is AcceptanceVerification.UnknownScreen -> {
+          repository.updateLastScanNote(
+            "Tapped ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} (${actionTarget.label()})",
+          )
         }
       }
 
@@ -318,15 +410,22 @@ class RideAccessibilityService : AccessibilityService() {
     }
   }
 
+  private fun AcceptActionTarget.label(): String {
+    return when (this) {
+      is AcceptActionTarget.ClickNode -> label
+      is AcceptActionTarget.SlideGesture -> label
+      is AcceptActionTarget.PendingDelayed -> reason
+    }
+  }
+
   private suspend fun verifyResultingScreen(
     handler: PlatformAutomationHandler,
     offer: RideOffer,
     previousTarget: AcceptActionTarget,
   ): AcceptanceVerification {
-    val delays = listOf(750L, 900L, 1100L)
+    val delays = listOf(380L, 520L, 700L)
     var lastResult: AcceptanceVerification = AcceptanceVerification.UnknownScreen("No window available")
-    var triedFallbackRetry = false
-    for (waitMs in delays) {
+    for ((attemptIdx, waitMs) in delays.withIndex()) {
       delay(waitMs)
       val roots = findMatchingPlatformRoots(handler.platform)
       if (roots.isEmpty()) continue
@@ -339,19 +438,19 @@ class RideAccessibilityService : AccessibilityService() {
         ) {
           return result
         }
-        if (result is AcceptanceVerification.OfferStillActive && !triedFallbackRetry) {
-          triedFallbackRetry = true
+        if (result is AcceptanceVerification.OfferStillActive) {
+          val refreshedTarget = handler.findAcceptAction(snapshot) ?: previousTarget
           withContext(Dispatchers.Main.immediate) {
-            if (previousTarget is AcceptActionTarget.ClickNode) {
-              val node =
-                roots.firstNotNullOfOrNull { r ->
-                  findClickableNodeByBoundsOrText(r, previousTarget.bounds, previousTarget.label)
-                }
-              node?.takeIf { it.isEnabled }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            } else {
-              executeAcceptTarget(handler.platform, previousTarget)
+            if (attemptIdx == 0 && refreshedTarget is AcceptActionTarget.ClickNode) {
+              val clicked = performNativeNodeClick(handler.platform, refreshedTarget)
+              if (!clicked) {
+                executeAcceptTarget(handler.platform, refreshedTarget)
+              }
+            } else if (attemptIdx == 1) {
+              executeAcceptTarget(handler.platform, refreshedTarget)
             }
           }
+          break
         }
       }
     }
@@ -361,17 +460,24 @@ class RideAccessibilityService : AccessibilityService() {
   private fun executeAcceptTarget(platform: PlatformType, target: AcceptActionTarget): Boolean {
     return when (target) {
       is AcceptActionTarget.ClickNode -> {
+        val dm = resources.displayMetrics
         val cx = target.bounds.exactCenterX()
         val cy = target.bounds.exactCenterY()
+        val withinScreen =
+          (dm.widthPixels <= 0 || cx in 1f..(dm.widthPixels - 1f)) &&
+            (dm.heightPixels <= 0 || cy in 1f..(dm.heightPixels - 1f))
         val validBounds =
           target.bounds.width() > 4 &&
             target.bounds.height() > 4 &&
             cx > 0f &&
-            cy > 0f
+            cy > 0f &&
+            withinScreen
 
         val tappedByGesture =
           if (validBounds) {
-            performTapGesture(cx, cy)
+            performTapGesture(cx, cy) {
+              performNativeNodeClick(platform, target)
+            }
           } else {
             false
           }
@@ -379,12 +485,7 @@ class RideAccessibilityService : AccessibilityService() {
         if (tappedByGesture) {
           true
         } else {
-          val roots = findMatchingPlatformRoots(platform)
-          val node =
-            roots.firstNotNullOfOrNull { root ->
-              findClickableNodeByBoundsOrText(root, target.bounds, target.label)
-            }
-          node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+          performNativeNodeClick(platform, target)
         }
       }
       is AcceptActionTarget.SlideGesture -> {
@@ -401,11 +502,34 @@ class RideAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun performTapGesture(x: Float, y: Float): Boolean {
+  private fun performNativeNodeClick(platform: PlatformType, target: AcceptActionTarget.ClickNode): Boolean {
+    val roots = findMatchingPlatformRoots(platform)
+    val node =
+      roots.firstNotNullOfOrNull { root ->
+        findClickableNodeByBoundsOrText(root, target.bounds, target.label)
+      }
+    return node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+  }
+
+  private fun performTapGesture(
+    x: Float,
+    y: Float,
+    onCancelledFallback: (() -> Unit)? = null,
+  ): Boolean {
     val path = Path().apply { moveTo(x, y) }
-    val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
+    val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
     val gesture = GestureDescription.Builder().addStroke(stroke).build()
-    return dispatchGesture(gesture, null, null)
+    val callback =
+      if (onCancelledFallback != null) {
+        object : GestureResultCallback() {
+          override fun onCancelled(gestureDescription: GestureDescription?) {
+            onCancelledFallback()
+          }
+        }
+      } else {
+        null
+      }
+    return dispatchGesture(gesture, callback, null)
   }
 
   private fun findClickableNodeByBoundsOrText(
@@ -413,6 +537,7 @@ class RideAccessibilityService : AccessibilityService() {
     targetBounds: Rect,
     targetLabel: String,
   ): AccessibilityNodeInfo? {
+    if (!node.isVisibleToUser) return null
     val rect = Rect()
     node.getBoundsInScreen(rect)
     val label = node.text?.toString()?.trim() ?: node.contentDescription?.toString()?.trim()
@@ -427,7 +552,10 @@ class RideAccessibilityService : AccessibilityService() {
       var currentParent = node.parent
       repeat(4) {
         if (currentParent != null) {
-          if (currentParent.isClickable) return currentParent
+          val parentRect = Rect()
+          currentParent.getBoundsInScreen(parentRect)
+          val buttonSized = parentRect.isEmpty || parentRect.height() <= 420
+          if (currentParent.isClickable && buttonSized) return currentParent
           currentParent = currentParent.parent
         }
       }
@@ -467,6 +595,7 @@ class RideAccessibilityService : AccessibilityService() {
       className = node.className?.toString(),
       isClickable = node.isClickable,
       isEnabled = node.isEnabled,
+      isVisibleToUser = node.isVisibleToUser,
       bounds = bounds,
       children = children,
     )
@@ -475,5 +604,6 @@ class RideAccessibilityService : AccessibilityService() {
   companion object {
     private const val MAX_TREE_DEPTH = 48
     private const val TRIP_UNLOCK_GRACE_MS = 3_500L
+    private const val OVERLAY_POLL_INTERVAL_MS = 400L
   }
 }

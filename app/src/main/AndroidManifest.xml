@@ -29,8 +29,12 @@
         <package android:name="com.yatrisathi.driver" />
         <package android:name="com.olacabs.oladriver" />
         <package android:name="com.olacabs.driver" />
+        <package android:name="com.olacabs.partner" />
+        <package android:name="com.olacabs.olapartner" />
+        <package android:name="com.olacabs.driverapp" />
         <package android:name="com.ola.driver" />
         <package android:name="in.olacabs.driver" />
+        <package android:name="com.ani.ola.driver" />
     </queries>
 
     <application

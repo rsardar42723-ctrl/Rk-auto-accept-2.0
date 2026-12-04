@@ -397,6 +397,155 @@ class PlatformModulesTest {
       PlatformType.OLA_DRIVER,
       PlatformHandlerRegistry.forPackageName("com.olacabs.driver")?.platform,
     )
+    assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.customer"))
+    assertNull(PlatformHandlerRegistry.forPackageName("com.rapido.passenger"))
     assertNull(PlatformHandlerRegistry.forPackageName("com.whatsapp"))
+  }
+
+  @Test
+  fun `ola handler parses floating bike overlay popup and targets ACCEPT button instead of card container`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.OLA_DRIVER)
+
+    val olaOverlayPopup =
+      UiNodeSnapshot(
+        className = "android.widget.FrameLayout",
+        isClickable = true,
+        bounds = Rect(40, 120, 1040, 1480), // whole popup overlay card blocks background taps
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike • Cash"),
+            UiNodeSnapshot(text = "₹107"),
+            UiNodeSnapshot(text = "/ ₹10/km"),
+            UiNodeSnapshot(text = "inc. ₹10 Add-on"),
+            UiNodeSnapshot(text = "1.8 km · 9 min"),
+            UiNodeSnapshot(text = "Bhowanipore, Institute of Post Graduate Medical Education"),
+            UiNodeSnapshot(text = "10.2 km · 35 mins"),
+            UiNodeSnapshot(text = "Santoshpur, Kankhuli"),
+            UiNodeSnapshot(text = "Near Bidhangarh Kali Mandir"),
+            UiNodeSnapshot(
+              text = "ACCEPT",
+              className = "android.widget.TextView",
+              isClickable = false,
+              bounds = Rect(320, 1260, 940, 1380),
+            ),
+            UiNodeSnapshot(
+              text = "View >",
+              className = "android.widget.TextView",
+              isClickable = true,
+              bounds = Rect(720, 1410, 960, 1470),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(olaOverlayPopup)
+    assertNotNull(offer)
+    assertEquals(PlatformType.OLA_DRIVER, offer!!.platform)
+    assertEquals(107.0, offer.fareInr, 0.01)
+    assertEquals(1.8, offer.pickupDistanceKm ?: 0.0, 0.01)
+    assertEquals(10.2, offer.tripDistanceKm ?: 0.0, 0.01)
+    assertEquals("Bike", offer.bookingType)
+
+    val action = handler.findAcceptAction(olaOverlayPopup)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals(Rect(320, 1260, 940, 1380), (action as AcceptActionTarget.ClickNode).bounds)
+  }
+
+  @Test
+  fun `uber handler parses saver floating overlay popup with confirm button and passes default filter`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
+
+    val uberOverlayPopup =
+      UiNodeSnapshot(
+        className = "android.widget.FrameLayout",
+        isClickable = true,
+        bounds = Rect(40, 1000, 1040, 2060),
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Saver ~ 0% commission"),
+            UiNodeSnapshot(text = "₹87.29"),
+            UiNodeSnapshot(text = "Cash payment"),
+            UiNodeSnapshot(text = "4.77"),
+            UiNodeSnapshot(text = "2 min (0.2 km)"),
+            UiNodeSnapshot(text = "Middleton Row, Opp Petercat hotel, Park Street area, Kolkata, 700071"),
+            UiNodeSnapshot(text = "24 mins (9.6 km)"),
+            UiNodeSnapshot(text = "243 GT Road, N, Liluah, Howrah, 711204"),
+            UiNodeSnapshot(
+              text = "Confirm",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(90, 1850, 990, 1980),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(uberOverlayPopup)
+    assertNotNull(offer)
+    assertEquals(PlatformType.UBER_DRIVER, offer!!.platform)
+    assertEquals(87.29, offer.fareInr, 0.01)
+    assertEquals(0.2, offer.pickupDistanceKm ?: 0.0, 0.01)
+    assertEquals(9.6, offer.tripDistanceKm ?: 0.0, 0.01)
+    assertEquals("Saver", offer.bookingType)
+
+    val action = handler.findAcceptAction(uberOverlayPopup)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals(Rect(90, 1850, 990, 1980), (action as AcceptActionTarget.ClickNode).bounds)
+
+    val eval =
+      com.example.engine.RideFilterEngine().evaluate(
+        offer = offer,
+        config = com.example.model.RideFilterConfig(),
+        stats = com.example.model.DailyStats(dateKey = "2026-12-04"),
+      )
+    assertTrue(eval.matched)
+  }
+
+  @Test
+  fun `skips invisible ghost Confirm button and avoids misclassifying trip km as pickup km`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
+    val tree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Saver"),
+            UiNodeSnapshot(text = "₹95"),
+            UiNodeSnapshot(text = "2 mins away"),
+            UiNodeSnapshot(text = "24 mins (9.6 km)"),
+            UiNodeSnapshot(
+              text = "Confirm",
+              className = "android.widget.Button",
+              isClickable = true,
+              isVisibleToUser = false,
+              bounds = Rect(0, 0, 100, 100),
+            ),
+            UiNodeSnapshot(
+              text = "Confirm",
+              className = "android.widget.Button",
+              isClickable = true,
+              isVisibleToUser = true,
+              bounds = Rect(90, 1850, 990, 1980),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(tree)
+    assertNotNull(offer)
+    assertNull(offer!!.pickupDistanceKm)
+    assertEquals(9.6, offer.tripDistanceKm ?: 0.0, 0.01)
+
+    val eval =
+      com.example.engine.RideFilterEngine().evaluate(
+        offer = offer,
+        config =
+          com.example.model.RideFilterConfig(
+            maxPickupDistanceKm = 2.0,
+            minEarningPerKmInr = 9.0,
+          ),
+        stats = com.example.model.DailyStats(dateKey = "2026-12-04"),
+      )
+    assertTrue(eval.matched)
+
+    val action = handler.findAcceptAction(tree)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals(Rect(90, 1850, 990, 1980), (action as AcceptActionTarget.ClickNode).bounds)
   }
 }
