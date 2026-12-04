@@ -48,6 +48,13 @@ jobs:
             echo "GEMINI_API_KEY=$GEMINI_API_KEY" > .env
           fi
 
+      - name: Clean Removed Legacy AI & Voice Files
+        run: |
+          rm -rf app/src/main/java/com/example/ai
+          rm -rf app/src/main/java/com/example/voice
+          rm -f app/src/main/java/com/example/ui/screens/AiControlScreen.kt
+          rm -f app/src/test/java/com/example/RkVoiceCommandParserTest.kt
+
       - name: Build APK
         run: |
           chmod +x gradlew
