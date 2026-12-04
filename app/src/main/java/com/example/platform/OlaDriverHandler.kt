@@ -15,6 +15,7 @@ class OlaDriverHandler : PlatformAutomationHandler {
       "accept",
       "slide to accept",
       "swipe to accept",
+      "drag to accept",
       "ola",
       "booking",
       "new booking",
@@ -23,11 +24,13 @@ class OlaDriverHandler : PlatformAutomationHandler {
       "away",
       "fare",
       "estimate",
+      "rs",
+      "₹",
     )
   private val buttonLabels =
-    listOf("Accept", "Accept Ride", "Accept Booking", "Tap to Accept", "Click to Accept")
+    listOf("Accept", "Accept Ride", "Accept Booking", "Tap to Accept", "Click to Accept", "Confirm", "स्वीकार करें", "গ্রহণ করুন")
   private val sliderLabels =
-    listOf("Slide to Accept", "Swipe to Accept", "Slide Right to Accept", "Swipe right", "Slide right")
+    listOf("Slide to Accept", "Swipe to Accept", "Drag to Accept", "Slide Right to Accept", "Swipe right", "Slide right")
   private val bookingKeywords =
     listOf("Ola Auto", "Ola Bike", "Ola Mini", "Prime Sedan", "Prime SUV", "Prime Plus", "Mini", "Auto", "Bike", "Outstation", "Rental")
   private val activeRideCues =

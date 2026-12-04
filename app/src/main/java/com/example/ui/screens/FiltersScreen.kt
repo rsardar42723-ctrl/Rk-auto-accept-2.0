@@ -89,9 +89,8 @@ fun FiltersScreen(
   ) {
     item {
       CyberSectionHeader(
-        title = "RIDE FILTER MATRIX",
-        subtitle = "Saved permanently via SharedPreferences",
-        trailingBadge = "PERSISTENT",
+        title = "RIDE FILTERS",
+        subtitle = "Set minimum fare & distance rules",
       )
     }
 
@@ -162,7 +161,7 @@ fun FiltersScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "ACTION DELAY BEFORE ACCEPT",
+              text = "ACCEPT DELAY",
               style = MaterialTheme.typography.titleSmall,
               color = TextPrimary,
             )
@@ -187,7 +186,7 @@ fun FiltersScreen(
             modifier = Modifier.testTag("accept_delay_slider"),
           )
           Text(
-            text = "Prevents instantaneous robotic taps and gives delayed buttons time to enable.",
+            text = "Brief pause before tapping accept on matching rides.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextMuted,
           )
@@ -199,12 +198,12 @@ fun FiltersScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Sound Alert on Matching Offer",
+                text = "Sound Alert",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
               )
               Text(
-                text = "Play cyber chime when an offer passes all filters",
+                text = "Play sound when a matching ride arrives",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextMuted,
               )
@@ -228,12 +227,12 @@ fun FiltersScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Auto-Stop at Daily Target",
+                text = "Auto-Stop at Daily Goal",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
               )
               Text(
-                text = "Pause automation automatically once ₹ target is achieved",
+                text = "Turn off automatically once daily target is reached",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextMuted,
               )

@@ -18,7 +18,6 @@ data class PermissionStatusSnapshot(
   val notificationGranted: Boolean,
   val batteryOptimizationIgnored: Boolean,
   val locationGranted: Boolean = false,
-  val microphoneGranted: Boolean = false,
 ) {
   val allCoreGranted: Boolean
     get() = accessibilityEnabled && overlayGranted && notificationGranted
@@ -33,7 +32,6 @@ object PermissionChecker {
       notificationGranted = isNotificationPermissionGranted(context),
       batteryOptimizationIgnored = isBatteryOptimizationIgnored(context),
       locationGranted = isLocationPermissionGranted(context),
-      microphoneGranted = isMicrophonePermissionGranted(context),
     )
   }
 
@@ -83,13 +81,6 @@ object PermissionChecker {
         Manifest.permission.ACCESS_COARSE_LOCATION,
       ) == PackageManager.PERMISSION_GRANTED
     return fine || coarse
-  }
-
-  fun isMicrophonePermissionGranted(context: Context): Boolean {
-    return ContextCompat.checkSelfPermission(
-      context,
-      Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
   }
 
   fun isBatteryOptimizationIgnored(context: Context): Boolean {

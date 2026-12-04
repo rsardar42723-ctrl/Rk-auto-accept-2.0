@@ -182,7 +182,7 @@ fun MasterPowerSwitchCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "MASTER AUTOMATION CORE",
+          text = "AUTO ACCEPT",
           style = MaterialTheme.typography.titleSmall,
           color = TextSecondary,
         )
@@ -311,10 +311,10 @@ fun MasterPowerSwitchCard(
       Text(
         text =
           when {
-            !masterEnabled -> "Tap core switch to arm accessibility monitor & floating RK badge"
+            !masterEnabled -> "Tap to start auto-accept for selected apps"
             status == AutomationStatus.TRIP_LOCKED ->
-              "1 ride accepted • Auto-accept paused until current trip finishes"
-            else -> "Floating RK icon armed • Tap RK anytime to return here"
+              "Trip in progress • New rides paused"
+            else -> "Active for selected ride apps"
           },
         style = MaterialTheme.typography.bodyMedium,
         color = TextSecondary,
@@ -443,12 +443,12 @@ fun TripCompletionLockToggleRow(
       Spacer(modifier = Modifier.width(10.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = "Pause After 1 Accept (Trip Lock)",
+          text = "Pause During Active Trip",
           style = MaterialTheme.typography.titleMedium,
           color = TextPrimary,
         )
         Text(
-          text = "Holds in trip mode until trip finishes, then auto-resumes",
+          text = "Resumes automatically once current trip finishes",
           style = MaterialTheme.typography.bodyMedium,
           color = TextMuted,
         )
@@ -599,14 +599,7 @@ fun PlatformModuleRow(
       PlatformType.YATRI_SATHI -> Icons.Filled.LocalTaxi
       PlatformType.OLA_DRIVER -> Icons.Filled.LocalTaxi
     }
-  val capabilityText =
-    when (platform) {
-      PlatformType.UBER_DRIVER -> "Standard Accept & Trip Radar Match • Verified Screen"
-      PlatformType.PORTER_PARTNER -> "Accept Order & Swipe Slider • 2W / 3W / Mini Truck"
-      PlatformType.RAPIDO_CAPTAIN -> "Accept & Slide to Accept • Bike / Auto / Cab / Parcel"
-      PlatformType.YATRI_SATHI -> "Accept Ride & Slide • Auto / Cab / Kolkata Driver"
-      PlatformType.OLA_DRIVER -> "Accept & Slide Booking • Mini / Sedan / Auto / Bike"
-    }
+  val statusText = if (enabled) "Auto accept ON" else "Paused"
 
   Surface(
     modifier =
@@ -685,9 +678,9 @@ fun PlatformModuleRow(
           }
         }
         Text(
-          text = capabilityText,
+          text = statusText,
           style = MaterialTheme.typography.bodyMedium,
-          color = TextMuted,
+          color = if (enabled) NeonGreen.copy(alpha = 0.85f) else TextMuted,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -824,7 +817,7 @@ fun TodayDistanceTelemetryCard(
 
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = "TODAY'S TRAVEL DISTANCE",
+          text = "TODAY'S DISTANCE",
           style = MaterialTheme.typography.labelSmall,
           color = TextMuted,
         )
@@ -840,9 +833,9 @@ fun TodayDistanceTelemetryCard(
         Text(
           text =
             when {
-              !locationGranted -> "GPS permission needed • Tap switch to allow"
-              routeState.trackingEnabled -> "Live GPS active • ${routeState.points.size} route pts"
-              else -> "Tracker paused • Turn ON anytime to record"
+              !locationGranted -> "Allow Location to track distance"
+              routeState.trackingEnabled -> "Recording • ${routeState.points.size} pts"
+              else -> "Paused"
             },
           style = MaterialTheme.typography.labelSmall,
           color = if (routeState.trackingEnabled) NeonGreen else TextSecondary,

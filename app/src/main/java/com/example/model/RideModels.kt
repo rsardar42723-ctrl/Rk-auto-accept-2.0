@@ -11,7 +11,7 @@ enum class PlatformType(
   UBER_DRIVER(
     displayName = "Uber Driver",
     shortTag = "UBER",
-    packageNames = setOf("com.ubercab.driver", "com.ubercab.driver.lite"),
+    packageNames = setOf("com.ubercab.driver", "com.ubercab.driver.lite", "com.uber.driver"),
   ),
   PORTER_PARTNER(
     displayName = "Porter Partner",
@@ -29,8 +29,10 @@ enum class PlatformType(
     shortTag = "RAPIDO",
     packageNames =
       setOf(
+        "com.rapido.rider",
         "com.rapido.captain",
         "com.rapido.captain.beta",
+        "in.rapido.captain",
       ),
   ),
   YATRI_SATHI(
@@ -38,6 +40,8 @@ enum class PlatformType(
     shortTag = "YATRI",
     packageNames =
       setOf(
+        "in.juspay.jatrisaathidriver",
+        "in.juspay.jatrisaathipartner",
         "in.juspay.yatrisathipartner",
         "in.juspay.nammayatripartner",
         "in.yatrisathi.driver",
@@ -49,8 +53,8 @@ enum class PlatformType(
     shortTag = "OLA",
     packageNames =
       setOf(
-        "com.olacabs.driver",
         "com.olacabs.oladriver",
+        "com.olacabs.driver",
         "com.ola.driver",
         "in.olacabs.driver",
       ),

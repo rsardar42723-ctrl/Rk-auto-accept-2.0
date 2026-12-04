@@ -15,6 +15,7 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "accept",
       "slide to accept",
       "swipe to accept",
+      "drag to accept",
       "pickup",
       "drop",
       "earning",
@@ -22,13 +23,25 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "ride request",
       "order",
       "away",
+      "rs",
+      "₹",
     )
   private val buttonLabels =
-    listOf("Accept", "Accept Ride", "Accept Order", "Accept Request", "Tap to Accept")
+    listOf(
+      "Accept",
+      "Accept Ride",
+      "Accept Order",
+      "Accept Request",
+      "Tap to Accept",
+      "Click to Accept",
+      "Accept & Go",
+      "स्वीकार करें",
+      "গ্রহণ করুন",
+    )
   private val sliderLabels =
-    listOf("Slide to Accept", "Swipe to Accept", "Slide Right to Accept", "Swipe right", "Slide right")
+    listOf("Slide to Accept", "Swipe to Accept", "Drag to Accept", "Slide Right to Accept", "Swipe right", "Slide right")
   private val bookingKeywords =
-    listOf("Bike Lite", "Bike", "Auto", "Cab Economy", "Cab", "Parcel", "Delivery", "Flash")
+    listOf("Bike Lite", "Bike", "Auto", "Cab Economy", "Cab", "Parcel", "Delivery", "Flash", "Metro")
   private val activeRideCues =
     listOf(
       "reached pickup",

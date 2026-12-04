@@ -116,25 +116,26 @@ class RideAccessibilityService : AccessibilityService() {
   ): Collection<AccessibilityNodeInfo> {
     val candidateRoots = LinkedHashMap<Int, AccessibilityNodeInfo>()
 
+    fun addIfMatches(root: AccessibilityNodeInfo?, fallbackWindowId: Int) {
+      if (root == null) return
+      val pkg = root.packageName?.toString()
+      val handler = PlatformHandlerRegistry.forPackageName(pkg)
+      if (handler != null && handler.platform in platforms) {
+        val key = if (fallbackWindowId >= 0) fallbackWindowId else System.identityHashCode(root)
+        candidateRoots.putIfAbsent(key, root)
+      }
+    }
+
     try {
       windows.forEach { window ->
-        val root = window.root ?: return@forEach
-        val pkg = root.packageName?.toString()
-        val handler = PlatformHandlerRegistry.forPackageName(pkg)
-        if (handler != null && handler.platform in platforms) {
-          candidateRoots[window.id] = root
-        }
+        addIfMatches(window.root, window.id)
       }
     } catch (_: Throwable) {
       // Fallback below
     }
 
     safeRootNode()?.let { activeRoot ->
-      val pkg = activeRoot.packageName?.toString()
-      val handler = PlatformHandlerRegistry.forPackageName(pkg)
-      if (handler != null && handler.platform in platforms) {
-        candidateRoots.putIfAbsent(activeRoot.windowId, activeRoot)
-      }
+      addIfMatches(activeRoot, activeRoot.windowId)
     }
 
     val eventPkg = event.packageName?.toString()
@@ -145,7 +146,7 @@ class RideAccessibilityService : AccessibilityService() {
         while (top.parent != null) {
           top = top.parent
         }
-        candidateRoots.putIfAbsent(top.windowId, top)
+        addIfMatches(top, top.windowId)
       }
     }
 
@@ -174,21 +175,23 @@ class RideAccessibilityService : AccessibilityService() {
 
   private fun findMatchingPlatformRoots(platform: PlatformType): List<AccessibilityNodeInfo> {
     val matches = LinkedHashMap<Int, AccessibilityNodeInfo>()
+    fun addIfMatches(root: AccessibilityNodeInfo?, windowId: Int) {
+      if (root == null) return
+      val handler = PlatformHandlerRegistry.forPackageName(root.packageName?.toString())
+      if (handler?.platform == platform) {
+        val key = if (windowId >= 0) windowId else System.identityHashCode(root)
+        matches.putIfAbsent(key, root)
+      }
+    }
     try {
       for (window in windows) {
-        val root = window.root ?: continue
-        val handler = PlatformHandlerRegistry.forPackageName(root.packageName?.toString())
-        if (handler?.platform == platform) {
-          matches[window.id] = root
-        }
+        addIfMatches(window.root, window.id)
       }
     } catch (_: Throwable) {
       // Fallback below
     }
     safeRootNode()?.let { active ->
-      if (PlatformHandlerRegistry.forPackageName(active.packageName?.toString())?.platform == platform) {
-        matches.putIfAbsent(active.windowId, active)
-      }
+      addIfMatches(active, active.windowId)
     }
     return matches.values.toList()
   }
@@ -263,6 +266,7 @@ class RideAccessibilityService : AccessibilityService() {
       }
 
       if (actionTarget == null || actionTarget is AcceptActionTarget.PendingDelayed) {
+        duplicateGuard.releaseCooldown(offer)
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
       }
@@ -272,12 +276,13 @@ class RideAccessibilityService : AccessibilityService() {
           executeAcceptTarget(handler.platform, actionTarget)
         }
       if (!dispatched) {
+        duplicateGuard.releaseCooldown(offer)
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
       }
 
       repository.updateStatus(AutomationStatus.VERIFYING_ACCEPTANCE)
-      val verification = verifyResultingScreen(handler, offer)
+      val verification = verifyResultingScreen(handler, offer, actionTarget)
       if (verification is AcceptanceVerification.ConfirmedAccepted) {
         repository.recordAcceptedRide(offer.fareInr)
         if (config.tripCompletionLockEnabled) {
@@ -316,9 +321,11 @@ class RideAccessibilityService : AccessibilityService() {
   private suspend fun verifyResultingScreen(
     handler: PlatformAutomationHandler,
     offer: RideOffer,
+    previousTarget: AcceptActionTarget,
   ): AcceptanceVerification {
-    val delays = listOf(800L, 900L, 1100L)
+    val delays = listOf(750L, 900L, 1100L)
     var lastResult: AcceptanceVerification = AcceptanceVerification.UnknownScreen("No window available")
+    var triedFallbackRetry = false
     for (waitMs in delays) {
       delay(waitMs)
       val roots = findMatchingPlatformRoots(handler.platform)
@@ -332,6 +339,20 @@ class RideAccessibilityService : AccessibilityService() {
         ) {
           return result
         }
+        if (result is AcceptanceVerification.OfferStillActive && !triedFallbackRetry) {
+          triedFallbackRetry = true
+          withContext(Dispatchers.Main.immediate) {
+            if (previousTarget is AcceptActionTarget.ClickNode) {
+              val node =
+                roots.firstNotNullOfOrNull { r ->
+                  findClickableNodeByBoundsOrText(r, previousTarget.bounds, previousTarget.label)
+                }
+              node?.takeIf { it.isEnabled }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            } else {
+              executeAcceptTarget(handler.platform, previousTarget)
+            }
+          }
+        }
       }
     }
     return lastResult
@@ -340,27 +361,30 @@ class RideAccessibilityService : AccessibilityService() {
   private fun executeAcceptTarget(platform: PlatformType, target: AcceptActionTarget): Boolean {
     return when (target) {
       is AcceptActionTarget.ClickNode -> {
-        val roots = findMatchingPlatformRoots(platform)
-        val node =
-          roots.firstNotNullOfOrNull { root ->
-            findClickableNodeByBoundsOrText(root, target.bounds, target.label)
-          }
-        val clickedByNode =
-          if (node != null && node.isEnabled) {
-            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-          } else {
-            false
-          }
-        if (clickedByNode) {
-          true
-        } else {
-          val cx = target.bounds.exactCenterX()
-          val cy = target.bounds.exactCenterY()
-          if (cx > 0f && cy > 0f) {
+        val cx = target.bounds.exactCenterX()
+        val cy = target.bounds.exactCenterY()
+        val validBounds =
+          target.bounds.width() > 4 &&
+            target.bounds.height() > 4 &&
+            cx > 0f &&
+            cy > 0f
+
+        val tappedByGesture =
+          if (validBounds) {
             performTapGesture(cx, cy)
           } else {
             false
           }
+
+        if (tappedByGesture) {
+          true
+        } else {
+          val roots = findMatchingPlatformRoots(platform)
+          val node =
+            roots.firstNotNullOfOrNull { root ->
+              findClickableNodeByBoundsOrText(root, target.bounds, target.label)
+            }
+          node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
       }
       is AcceptActionTarget.SlideGesture -> {
@@ -449,7 +473,7 @@ class RideAccessibilityService : AccessibilityService() {
   }
 
   companion object {
-    private const val MAX_TREE_DEPTH = 24
+    private const val MAX_TREE_DEPTH = 48
     private const val TRIP_UNLOCK_GRACE_MS = 3_500L
   }
 }

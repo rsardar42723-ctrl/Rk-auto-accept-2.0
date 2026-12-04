@@ -100,6 +100,14 @@ class DuplicateOfferGuard(
     }
   }
 
+  fun releaseCooldown(offer: RideOffer) {
+    val fp = offer.fingerprint()
+    if (inFlightFingerprint == fp) {
+      inFlightFingerprint = null
+    }
+    recentFingerprints.remove(fp)
+  }
+
   fun reset() {
     inFlightFingerprint = null
     recentFingerprints.clear()

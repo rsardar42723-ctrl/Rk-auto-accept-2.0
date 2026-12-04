@@ -48,13 +48,31 @@ class SettingsRepository(
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
   private fun loadFilterConfig(): RideFilterConfig {
+    val allPlatformNames = PlatformType.entries.map { it.name }.toSet()
     val rawPlatforms =
       prefs.getStringSet(
         KEY_ENABLED_PLATFORMS,
-        PlatformType.entries.map { it.name }.toSet(),
-      ) ?: emptySet()
+        allPlatformNames,
+      )?.toSet() ?: allPlatformNames
+    val knownPlatforms =
+      if (prefs.contains(KEY_KNOWN_PLATFORMS)) {
+        prefs.getStringSet(KEY_KNOWN_PLATFORMS, emptySet())?.toSet() ?: emptySet()
+      } else {
+        // Legacy install upgrading without KEY_KNOWN_PLATFORMS: only treat saved enabled set as previously known
+        rawPlatforms
+      }
+
+    val newlyAddedNames = allPlatformNames - knownPlatforms
+    val mergedNames = rawPlatforms + newlyAddedNames
+    if (newlyAddedNames.isNotEmpty() || !prefs.contains(KEY_KNOWN_PLATFORMS)) {
+      prefs.edit()
+        .putStringSet(KEY_ENABLED_PLATFORMS, mergedNames)
+        .putStringSet(KEY_KNOWN_PLATFORMS, allPlatformNames)
+        .apply()
+    }
+
     val platforms =
-      rawPlatforms.mapNotNull { name ->
+      mergedNames.mapNotNull { name ->
         runCatching { PlatformType.valueOf(name) }.getOrNull()
       }.toSet()
 
@@ -125,6 +143,7 @@ class SettingsRepository(
       .putBoolean(KEY_STOP_ON_TARGET, config.stopOnDailyTarget)
       .putBoolean(KEY_TRIP_LOCK_ENABLED, config.tripCompletionLockEnabled)
       .putStringSet(KEY_ENABLED_PLATFORMS, config.enabledPlatforms.map { it.name }.toSet())
+      .putStringSet(KEY_KNOWN_PLATFORMS, PlatformType.entries.map { it.name }.toSet())
       .apply()
     _filterConfig.value = config
     if (!config.tripCompletionLockEnabled && _tripLockState.value.active) {
@@ -266,6 +285,7 @@ class SettingsRepository(
     private const val KEY_TRIP_LOCK_FARE = "trip_lock_fare"
     private const val KEY_TRIP_LOCK_AT = "trip_lock_at_ms"
     private const val KEY_ENABLED_PLATFORMS = "enabled_platforms"
+    private const val KEY_KNOWN_PLATFORMS = "known_platforms"
     private const val KEY_MASTER_ENABLED = "master_enabled"
     private const val KEY_STATS_DATE = "stats_date"
     private const val KEY_ACCEPTED_COUNT = "accepted_count"

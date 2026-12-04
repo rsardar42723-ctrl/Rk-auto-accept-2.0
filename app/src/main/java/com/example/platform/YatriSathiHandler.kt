@@ -15,20 +15,34 @@ class YatriSathiHandler : PlatformAutomationHandler {
       "accept",
       "slide to accept",
       "swipe to accept",
+      "drag to accept",
       "yatri sathi",
+      "jatri sathi",
       "pickup",
       "drop",
       "estimate",
       "fare",
       "away",
       "ride request",
+      "rs",
+      "₹",
     )
   private val buttonLabels =
-    listOf("Accept", "Accept Ride", "Click to Accept", "Tap to Accept", "Accept Now")
+    listOf(
+      "Accept",
+      "Accept Ride",
+      "Click to Accept",
+      "Tap to Accept",
+      "Accept Now",
+      "Confirm",
+      "গ্রহণ করুন",
+      "স্বীকার করুন",
+      "स्वीकार करें",
+    )
   private val sliderLabels =
-    listOf("Slide to Accept", "Swipe to Accept", "Slide right to accept", "Swipe right")
+    listOf("Slide to Accept", "Swipe to Accept", "Drag to Accept", "Slide right to accept", "Swipe right", "Slide right")
   private val bookingKeywords =
-    listOf("AC Cab", "Non-AC Cab", "Auto", "Cab", "Mini", "Sedan", "XL", "Bike", "Heritage")
+    listOf("AC Cab", "Non-AC Cab", "Non AC Cab", "Auto", "Cab", "Mini", "Sedan", "XL", "Bike", "Heritage", "Book Auto")
   private val activeRideCues =
     listOf(
       "arrived at pickup",

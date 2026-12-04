@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Tune
@@ -60,7 +59,6 @@ import com.example.ui.AppTab
 import com.example.ui.MainViewModel
 import com.example.ui.components.CyberGridBackground
 import com.example.ui.components.PermissionPopupDialog
-import com.example.ui.screens.AiControlScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FiltersScreen
 import com.example.ui.screens.RouteMapScreen
@@ -97,16 +95,11 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val tripLockState by viewModel.tripLockState.collectAsStateWithLifecycle()
   val permissions by viewModel.permissions.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
-  val aiEnabled by viewModel.aiEnabled.collectAsStateWithLifecycle()
-  val aiUiState by viewModel.aiUiState.collectAsStateWithLifecycle()
-  val voiceState by viewModel.voiceUiState.collectAsStateWithLifecycle()
 
   var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
   var showPermissionPopup by rememberSaveable { mutableStateOf(false) }
   var autoPopupHandledThisSession by rememberSaveable { mutableStateOf(false) }
   var pendingEnableTracking by rememberSaveable { mutableStateOf(false) }
-  var pendingEnableVoice by rememberSaveable { mutableStateOf(false) }
-  var pendingSingleTalk by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -159,46 +152,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
     }
   }
 
-  val micLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-      viewModel.refreshPermissions()
-      if (granted && pendingEnableVoice) {
-        viewModel.setVoiceEnabled(true)
-      } else if (granted && pendingSingleTalk) {
-        viewModel.startVoiceTalkTurn()
-      }
-      pendingEnableVoice = false
-      pendingSingleTalk = false
-      scope.launch {
-        snackbarHostState.showSnackbar(
-          if (granted) "Mic ready — tap TALK TO RK anytime" else "Microphone permission denied",
-        )
-      }
-    }
-
-  val handleToggleVoice: (Boolean) -> Unit = { wantEnabled ->
-    pendingSingleTalk = false
-    if (wantEnabled) {
-      val started = viewModel.setVoiceEnabled(true)
-      if (!started) {
-        pendingEnableVoice = true
-        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-      }
-    } else {
-      pendingEnableVoice = false
-      viewModel.setVoiceEnabled(false)
-    }
-  }
-
-  val handleTalkToRk: () -> Unit = {
-    pendingEnableVoice = false
-    val started = viewModel.startVoiceTalkTurn()
-    if (!started) {
-      pendingSingleTalk = true
-      micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-  }
-
   LaunchedEffect(Unit) {
     viewModel.refreshPermissions()
     if (!permissions.allCoreGranted && !autoPopupHandledThisSession) {
@@ -216,20 +169,12 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      when (event) {
-        Lifecycle.Event.ON_RESUME -> {
-          viewModel.refreshPermissions()
-          viewModel.onAppForegroundChanged(true)
-        }
-        Lifecycle.Event.ON_PAUSE -> {
-          viewModel.onAppForegroundChanged(false)
-        }
-        else -> Unit
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshPermissions()
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
-      viewModel.onAppForegroundChanged(false)
       lifecycleOwner.lifecycle.removeObserver(observer)
     }
   }
@@ -239,7 +184,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
       AppTab.DASHBOARD -> Icons.Filled.Dashboard
       AppTab.ROUTE_MAP -> Icons.Filled.Route
       AppTab.FILTERS -> Icons.Filled.Tune
-      AppTab.AI_CONTROL -> Icons.Filled.AutoAwesome
     }
   }
 
@@ -320,7 +264,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 routeState = routeState,
                 tripLockState = tripLockState,
                 permissions = permissions,
-                voiceState = voiceState,
                 lastError = lastError,
                 onToggleMaster = {
                   val turningOn = !masterEnabled
@@ -329,7 +272,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                     showPermissionPopup = true
                   }
                 },
-                onToggleVoice = { handleToggleVoice(!voiceState.enabled) },
                 onTogglePlatform = { viewModel.togglePlatform(it) },
                 onToggleTripCompletionLock = { viewModel.setTripCompletionLockEnabled(it) },
                 onToggleRouteTracking = handleToggleRouteTracking,
@@ -362,27 +304,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 onNavigateBack = { currentTab = AppTab.DASHBOARD },
                 modifier = contentModifier,
               )
-
-            AppTab.AI_CONTROL ->
-              AiControlScreen(
-                aiEnabled = aiEnabled,
-                aiApiConfigured = viewModel.isAiApiConfigured(),
-                uiState = aiUiState,
-                voiceState = voiceState,
-                microphoneGranted = permissions.microphoneGranted,
-                onToggleAiEnabled = { viewModel.setAiEnabled(it) },
-                onToggleVoice = handleToggleVoice,
-                onTalkToRk = handleTalkToRk,
-                onSelectVoiceLanguage = { viewModel.setVoiceLanguage(it) },
-                onTestVoiceGreeting = { viewModel.speakTestGreeting() },
-                onRequestMicPermission = {
-                  pendingEnableVoice = true
-                  micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                onSendCommand = { viewModel.sendAiCommand(it) },
-                onNavigateBack = { currentTab = AppTab.DASHBOARD },
-                modifier = contentModifier,
-              )
           }
         }
       }
@@ -398,10 +319,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
           }
         },
         onRequestLocationPermission = { requestLocationAndEnableTracking(false) },
-        onRequestMicPermission = {
-          pendingEnableVoice = false
-          micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        },
         onDismiss = { showPermissionPopup = false },
       )
     }

@@ -40,28 +40,29 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `dashboard renders all five platforms plus trip lock and front popup`() {
+  fun `clean app renders five platforms trip lock filters map and no AI or voice UI`() {
     composeTestRule.waitForIdle()
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = SettingsRepository.getInstance(context)
 
     // Automatic front popup appears when core permissions are missing
     composeTestRule.onNodeWithTag("permission_popup_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_btn_mic").assertDoesNotExist()
     composeTestRule.onNodeWithTag("popup_dismiss_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("permission_popup_dialog").assertDoesNotExist()
 
-    // Permissions & Sim Lab navigation tabs must not exist
+    // AI / Voice / Permissions / Sim Lab UI must not exist
+    composeTestRule.onNodeWithTag("nav_tab_ai_control").assertDoesNotExist()
     composeTestRule.onNodeWithTag("nav_tab_permissions").assertDoesNotExist()
     composeTestRule.onNodeWithTag("nav_tab_simulator").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("voice_status_chip").assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("brand_title").assertIsDisplayed()
     composeTestRule.onNodeWithText("RK AUTO ACCEPT 2.0").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_status_chip").assertIsDisplayed()
     composeTestRule.onNodeWithTag("version_badge").assertIsDisplayed()
-    composeTestRule.onNodeWithText("TERMINAL ACTIVITY FEED").assertDoesNotExist()
 
-    // Master switch toggles ON and OFF cleanly
+    // Master switch toggles ON cleanly
     assertFalse(repo.masterEnabled.value)
     composeTestRule.onNodeWithTag("master_power_toggle").assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
@@ -131,22 +132,5 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("input_min_fare").assertIsDisplayed()
     composeTestRule.onNodeWithTag("input_daily_target").performScrollTo().assertIsDisplayed()
-
-    // AI Control tab renders with RK AI branding, RK Voice wake card & Gemini API config banner
-    composeTestRule.onNodeWithTag("nav_tab_ai_control").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("ai_control_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithText("RK AI").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("ai_api_badge").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("rk_voice_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("toggle_rk_voice").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_lang_hindi").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("btn_talk_to_rk").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("ai_control_screen")
-      .performScrollToNode(hasTestTag("ai_api_notice"))
-    composeTestRule.onNodeWithTag("ai_api_notice").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("ai_control_screen")
-      .performScrollToNode(hasTestTag("toggle_ai_enabled"))
-    composeTestRule.onNodeWithTag("toggle_ai_enabled").assertIsDisplayed()
   }
 }

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
@@ -70,7 +69,6 @@ fun PermissionPopupDialog(
   permissions: PermissionStatusSnapshot,
   onRequestNotificationPermission: () -> Unit,
   onRequestLocationPermission: () -> Unit,
-  onRequestMicPermission: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -209,16 +207,6 @@ fun PermissionPopupDialog(
           buttonLabel = if (permissions.locationGranted) "READY" else "ALLOW",
           tag = "popup_btn_location",
           onClick = onRequestLocationPermission,
-        )
-
-        PopupPermissionRow(
-          icon = Icons.Filled.Mic,
-          title = "Microphone (RK Voice)",
-          subtitle = "Optional • Wake word 'RK' while app is open",
-          granted = permissions.microphoneGranted,
-          buttonLabel = if (permissions.microphoneGranted) "READY" else "ALLOW",
-          tag = "popup_btn_mic",
-          onClick = onRequestMicPermission,
         )
 
         Row(

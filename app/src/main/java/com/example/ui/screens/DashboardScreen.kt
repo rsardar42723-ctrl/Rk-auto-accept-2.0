@@ -20,8 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
@@ -59,8 +57,6 @@ import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.util.PermissionStatusSnapshot
-import com.example.voice.VoiceStatus
-import com.example.voice.VoiceUiState
 
 @Composable
 fun DashboardScreen(
@@ -71,10 +67,8 @@ fun DashboardScreen(
   routeState: DailyRouteState,
   tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
-  voiceState: VoiceUiState,
   lastError: String?,
   onToggleMaster: () -> Unit,
-  onToggleVoice: () -> Unit,
   onTogglePlatform: (PlatformType) -> Unit,
   onToggleTripCompletionLock: (Boolean) -> Unit,
   onToggleRouteTracking: (Boolean) -> Unit,
@@ -112,116 +106,40 @@ fun DashboardScreen(
           )
         }
 
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.testTag("version_badge"),
         ) {
-          val voiceActive = voiceState.enabled || voiceState.singleTurnActive
-          val chipAccent =
-            when (voiceState.status) {
-              VoiceStatus.LISTENING_SINGLE,
-              VoiceStatus.AWAITING_COMMAND,
-              VoiceStatus.SPEAKING -> NeonGreen
-              VoiceStatus.LISTENING_WAKE_WORD -> CyberCyan
-              VoiceStatus.PERMISSION_REQUIRED,
-              VoiceStatus.UNAVAILABLE -> SignalAmber
-              VoiceStatus.OFF -> TextMuted
-            }
           Box(
-            contentAlignment = Alignment.Center,
             modifier =
-              Modifier.minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onToggleVoice)
-                .testTag("voice_status_chip"),
-          ) {
-            if (voiceActive) {
-              Box(
-                modifier =
-                  Modifier.matchParentSize()
-                    .blur(8.dp)
-                    .background(
-                      brush =
-                        Brush.horizontalGradient(
-                          colors =
-                            listOf(
-                              chipAccent.copy(alpha = 0.42f),
-                              NeonGreen.copy(alpha = 0.28f),
-                            ),
+              Modifier.matchParentSize()
+                .blur(8.dp)
+                .background(
+                  brush =
+                    Brush.horizontalGradient(
+                      colors =
+                        listOf(
+                          CyberCyan.copy(alpha = 0.42f),
+                          NeonGreen.copy(alpha = 0.34f),
                         ),
-                      shape = RoundedCornerShape(10.dp),
                     ),
-              )
-            }
-            Surface(
-              shape = RoundedCornerShape(9.dp),
-              color = ObsidianCardElevated.copy(alpha = 0.56f),
-              border = BorderStroke(1.dp, chipAccent.copy(alpha = if (voiceActive) 0.55f else 0.35f)),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Icon(
-                  imageVector = if (voiceActive) Icons.Filled.Mic else Icons.Filled.MicOff,
-                  contentDescription = if (voiceActive) "RK Voice ON" else "RK Voice OFF",
-                  tint = chipAccent,
-                  modifier = Modifier.size(14.dp),
-                )
-                Text(
-                  text =
-                    when (voiceState.status) {
-                      VoiceStatus.SPEAKING -> "RK"
-                      VoiceStatus.LISTENING_SINGLE -> "TALK"
-                      VoiceStatus.AWAITING_COMMAND -> "GO"
-                      VoiceStatus.LISTENING_WAKE_WORD -> "RK"
-                      VoiceStatus.PERMISSION_REQUIRED -> "MIC"
-                      VoiceStatus.UNAVAILABLE -> "N/A"
-                      VoiceStatus.OFF -> "MIC"
-                    },
-                  style = MaterialTheme.typography.labelSmall,
-                  color = chipAccent,
-                )
-              }
-            }
-          }
-
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.testTag("version_badge"),
+                  shape = RoundedCornerShape(10.dp),
+                ),
+          )
+          Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = ObsidianCardElevated.copy(alpha = 0.44f),
+            border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.38f)),
           ) {
-            Box(
-              modifier =
-                Modifier.matchParentSize()
-                  .blur(8.dp)
-                  .background(
-                    brush =
-                      Brush.horizontalGradient(
-                        colors =
-                          listOf(
-                            CyberCyan.copy(alpha = 0.42f),
-                            NeonGreen.copy(alpha = 0.34f),
-                          ),
-                      ),
-                    shape = RoundedCornerShape(10.dp),
-                  ),
+            Text(
+              text = "v2.0",
+              style =
+                MaterialTheme.typography.labelMedium.copy(
+                  shadow = Shadow(color = CyberCyan.copy(alpha = 0.8f), blurRadius = 22f),
+                ),
+              color = CyberCyan.copy(alpha = 0.90f),
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
             )
-            Surface(
-              shape = RoundedCornerShape(9.dp),
-              color = ObsidianCardElevated.copy(alpha = 0.44f),
-              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.38f)),
-            ) {
-              Text(
-                text = "v2.0",
-                style =
-                  MaterialTheme.typography.labelMedium.copy(
-                    shadow = Shadow(color = CyberCyan.copy(alpha = 0.8f), blurRadius = 22f),
-                  ),
-                color = CyberCyan.copy(alpha = 0.90f),
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-              )
-            }
           }
         }
       }
@@ -293,8 +211,8 @@ fun DashboardScreen(
     item {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CyberSectionHeader(
-          title = "DAILY TELEMETRY",
-          trailingBadge = "TARGET ₹${filterConfig.dailyEarningTargetInr.toInt()}",
+          title = "TODAY'S EARNINGS",
+          trailingBadge = "GOAL ₹${filterConfig.dailyEarningTargetInr.toInt()}",
         )
         DailyTargetTelemetryCard(
           stats = dailyStats,
@@ -307,7 +225,7 @@ fun DashboardScreen(
         ) {
           Text(
             text =
-              "Active Filters: ≥₹${filterConfig.minFareInr.toInt()} • ≤${filterConfig.maxPickupDistanceKm}km pickup • ≥₹${filterConfig.minEarningPerKmInr.toInt()}/km",
+              "Filters: Min ₹${filterConfig.minFareInr.toInt()} • ≤${filterConfig.maxPickupDistanceKm}km pickup • ≥₹${filterConfig.minEarningPerKmInr.toInt()}/km",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
           )
@@ -332,8 +250,8 @@ fun DashboardScreen(
 
     item {
       CyberSectionHeader(
-        title = "PLATFORM MODULES",
-        subtitle = "${filterConfig.enabledPlatforms.size} of ${PlatformType.entries.size} armed",
+        title = "RIDE APPS",
+        subtitle = "${filterConfig.enabledPlatforms.size} active",
       )
     }
 

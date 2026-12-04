@@ -10,6 +10,8 @@ internal object PlatformParsingUtils {
     Regex("""(?:₹|rs\.?|inr)\s*(\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE)
   private val trailingFareRegex =
     Regex("""(\d+(?:[.,]\d{1,2})?)\s*(?:₹|rs\.?|inr)\b""", RegexOption.IGNORE_CASE)
+  private val perKmSuffixRegex =
+    Regex("""^\s*(?:/|per)\s*km\b""", RegexOption.IGNORE_CASE)
   private val kmRegex =
     Regex("""(\d+(?:\.\d{1,2})?)\s*km\b""", RegexOption.IGNORE_CASE)
   private val meterRegex =
@@ -19,16 +21,17 @@ internal object PlatformParsingUtils {
     val candidates = mutableListOf<Double>()
     val expanded = expandAdjacentTokens(lines)
     for (line in expanded) {
-      val lower = line.lowercase(Locale.US)
-      // Avoid confusing per-km rate strings like "₹12/km" with total offer fare
-      if (lower.contains("/km") || lower.contains("per km")) continue
       fareRegex.findAll(line).forEach { match ->
+        val suffix = line.substring(match.range.last + 1)
+        if (perKmSuffixRegex.containsMatchIn(suffix)) return@forEach
         val raw = match.groupValues[1].replace(",", "")
         raw.toDoubleOrNull()?.let { value ->
           if (value > 0.0) candidates.add(value)
         }
       }
       trailingFareRegex.findAll(line).forEach { match ->
+        val suffix = line.substring(match.range.last + 1)
+        if (perKmSuffixRegex.containsMatchIn(suffix)) return@forEach
         val raw = match.groupValues[1].replace(",", "")
         raw.toDoubleOrNull()?.let { value ->
           if (value > 0.0) candidates.add(value)
@@ -68,9 +71,14 @@ internal object PlatformParsingUtils {
     var pickupKm: Double? = null
     var tripKm: Double? = null
 
-    for (line in expandAdjacentTokens(lines)) {
-      val lower = line.lowercase(Locale.US)
-      val dist = extractDistanceKmFromText(line) ?: continue
+    val segments =
+      expandAdjacentTokens(lines).flatMap { line ->
+        line.split('|', '•', '\n', ',')
+      }
+
+    for (segment in segments) {
+      val lower = segment.lowercase(Locale.US)
+      val dist = extractDistanceKmFromText(segment) ?: continue
       when {
         lower.contains("pickup") ||
           lower.contains("away") ||
@@ -139,42 +147,47 @@ internal object PlatformParsingUtils {
       }
     }
 
-    // 2. Check Slider controls (SeekBar or slide/swipe text inside slider track container)
-    for ((node, ancestors) in nodesWithAncestors) {
-      val label = nodeLabel(node).orEmpty()
-      val isSeekBar = node.className?.contains("SeekBar", ignoreCase = true) == true
-      val isSliderText = sliderLabels.any { label.contains(it, ignoreCase = true) }
-      if (isSeekBar || isSliderText) {
-        if (!node.isEnabled) {
-          return AcceptActionTarget.PendingDelayed("Slider \"$label\" is not enabled yet")
+    // 2. Check explicit text-labeled slider tracks first (e.g. "Swipe to Accept" / "Slide to Accept")
+    if (sliderLabels.isNotEmpty()) {
+      for ((node, ancestors) in nodesWithAncestors) {
+        val label = nodeLabel(node).orEmpty()
+        val isSliderText = sliderLabels.any { label.contains(it, ignoreCase = true) }
+        if (isSliderText) {
+          if (!node.isEnabled) {
+            return AcceptActionTarget.PendingDelayed("Slider \"$label\" is not enabled yet")
+          }
+          val trackBounds = resolveSliderTrackBounds(node, ancestors)
+          val width = (trackBounds.right - trackBounds.left).coerceAtLeast(240)
+          val startX = trackBounds.left + width * 0.12f
+          val endX = trackBounds.left + width * 0.90f
+          val centerY = if (trackBounds.height() > 0) (trackBounds.top + trackBounds.bottom) / 2f else 1500f
+          return AcceptActionTarget.SlideGesture(
+            startX = startX,
+            startY = centerY,
+            endX = endX,
+            endY = centerY,
+            durationMs = 360L,
+            label = label.ifBlank { "Slide to Accept" },
+          )
         }
-        val trackBounds = resolveSliderTrackBounds(node, ancestors)
-        val width = (trackBounds.right - trackBounds.left).coerceAtLeast(240)
-        val startX = trackBounds.left + width * 0.12f
-        val endX = trackBounds.left + width * 0.90f
-        val centerY = if (trackBounds.height() > 0) (trackBounds.top + trackBounds.bottom) / 2f else 1500f
-        return AcceptActionTarget.SlideGesture(
-          startX = startX,
-          startY = centerY,
-          endX = endX,
-          endY = centerY,
-          durationMs = 360L,
-          label = label.ifBlank { "Slide to Accept" },
-        )
       }
     }
 
-    // 3. Check standard Accept buttons (supports TextView inside clickable container or Compose nodes)
+    // 3. Check standard Accept buttons (supports TextView inside clickable container, Compose, Flutter, RN)
     for ((node, ancestors) in nodesWithAncestors) {
       val label = nodeLabel(node) ?: continue
       val matches =
         !label.contains("slide", ignoreCase = true) &&
           !label.contains("swipe", ignoreCase = true) &&
+          !label.contains("drag", ignoreCase = true) &&
           !label.contains("decline", ignoreCase = true) &&
+          !label.contains("reject", ignoreCase = true) &&
           !label.contains("cancel", ignoreCase = true) &&
+          !label.contains("ignore", ignoreCase = true) &&
           buttonLabels.any { target ->
             label.equals(target, ignoreCase = true) ||
-              Regex("""\b${Regex.escape(target)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(label)
+              Regex("""(?<![\p{L}\p{N}])${Regex.escape(target)}(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(label)
           }
       if (!matches) continue
 
@@ -192,6 +205,32 @@ internal object PlatformParsingUtils {
           bounds = Rect(targetBounds),
           label = label,
           isMatchButton = false,
+        )
+      }
+    }
+
+    // 4. Fallback for unlabeled SeekBar sliders ONLY if sliderLabels is configured & SeekBar is a wide bottom bar
+    if (sliderLabels.isNotEmpty()) {
+      for ((node, ancestors) in nodesWithAncestors) {
+        val isSeekBar = node.className?.contains("SeekBar", ignoreCase = true) == true
+        if (!isSeekBar) continue
+        val trackBounds = resolveSliderTrackBounds(node, ancestors)
+        val isWideSliderBar = trackBounds.isEmpty || (trackBounds.width() >= 240 && trackBounds.height() in 40..320)
+        if (!isWideSliderBar) continue
+        if (!node.isEnabled) {
+          return AcceptActionTarget.PendingDelayed("Slider SeekBar is not enabled yet")
+        }
+        val width = (trackBounds.right - trackBounds.left).coerceAtLeast(240)
+        val startX = trackBounds.left + width * 0.12f
+        val endX = trackBounds.left + width * 0.90f
+        val centerY = if (trackBounds.height() > 0) (trackBounds.top + trackBounds.bottom) / 2f else 1500f
+        return AcceptActionTarget.SlideGesture(
+          startX = startX,
+          startY = centerY,
+          endX = endX,
+          endY = centerY,
+          durationMs = 360L,
+          label = nodeLabel(node) ?: "Slide to Accept",
         )
       }
     }

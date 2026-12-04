@@ -182,7 +182,7 @@ fun RouteMapScreen(
               ),
           )
           Text(
-            text = "LIVE GPS TRACKING • DAILY DISTANCE & POLYLINE",
+            text = "DAILY DISTANCE & LIVE ROUTE",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
           )
@@ -650,7 +650,7 @@ private fun DarkRouteMapCanvasCard(
         border = BorderStroke(1.dp, TerminalDivider),
       ) {
         Text(
-          text = "Z$zoom • OSM Dark",
+          text = "Zoom ${zoom}x",
           style = MaterialTheme.typography.labelSmall,
           color = TextMuted,
           modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

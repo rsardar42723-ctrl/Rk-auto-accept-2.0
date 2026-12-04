@@ -179,4 +179,42 @@ class FilterAndRepositoryTest {
     assertEquals(0.0, nextDayRepo.routeState.value.totalDistanceKm, 0.001)
     assertTrue(nextDayRepo.routeState.value.points.isEmpty())
   }
+
+  @Test
+  fun `duplicate guard releases cooldown when dispatch is skipped`() {
+    var fakeClock = 1000L
+    val guard = DuplicateOfferGuard(cooldownMs = 15_000L, clockMs = { fakeClock })
+    val offer =
+      RideOffer(
+        platform = PlatformType.RAPIDO_CAPTAIN,
+        fareInr = 140.0,
+        pickupDistanceKm = 1.2,
+        tripDistanceKm = 7.0,
+        bookingType = "Bike",
+        rawSummary = "Rapido test",
+      )
+
+    assertTrue(guard.tryAcquire(offer))
+    guard.releaseCooldown(offer)
+    fakeClock += 100L
+    assertTrue(guard.tryAcquire(offer))
+  }
+
+  @Test
+  fun `upgrading from legacy platform prefs automatically enables newly added platforms`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences(SettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit()
+      .clear()
+      .putStringSet("enabled_platforms", setOf(PlatformType.PORTER_PARTNER.name, PlatformType.UBER_DRIVER.name))
+      .commit()
+
+    val upgradedRepo = SettingsRepository(context)
+    val enabled = upgradedRepo.filterConfig.value.enabledPlatforms
+    assertTrue(PlatformType.PORTER_PARTNER in enabled)
+    assertTrue(PlatformType.UBER_DRIVER in enabled)
+    assertTrue(PlatformType.RAPIDO_CAPTAIN in enabled)
+    assertTrue(PlatformType.YATRI_SATHI in enabled)
+    assertTrue(PlatformType.OLA_DRIVER in enabled)
+  }
 }

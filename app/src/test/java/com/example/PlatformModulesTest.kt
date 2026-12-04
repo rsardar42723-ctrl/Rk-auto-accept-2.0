@@ -334,14 +334,64 @@ class PlatformModulesTest {
   }
 
   @Test
-  fun `registry claims rapido yatri sathi and ola driver packages while ignoring unrelated apps`() {
+  fun `uber ignores unrelated SeekBar when Accept button is present and parses combined per-km fare`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.UBER_DRIVER)
+    val treeWithSeekBarAndAccept =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "UberGo"),
+            UiNodeSnapshot(text = "₹145 (₹15/km)"),
+            UiNodeSnapshot(text = "1.4 km away • 9.6 km trip"),
+            UiNodeSnapshot(
+              className = "android.widget.SeekBar",
+              bounds = Rect(100, 1400, 980, 1450),
+            ),
+            UiNodeSnapshot(
+              text = "Accept",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(80, 1780, 1000, 1920),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(treeWithSeekBarAndAccept)
+    assertNotNull(offer)
+    assertEquals(145.0, offer!!.fareInr, 0.01)
+    assertEquals(1.4, offer.pickupDistanceKm ?: 0.0, 0.01)
+    assertEquals(9.6, offer.tripDistanceKm ?: 0.0, 0.01)
+
+    val action = handler.findAcceptAction(treeWithSeekBarAndAccept)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals("Accept", (action as AcceptActionTarget.ClickNode).label)
+  }
+
+  @Test
+  fun `registry claims all official play store driver packages while ignoring unrelated apps`() {
+    assertEquals(
+      PlatformType.UBER_DRIVER,
+      PlatformHandlerRegistry.forPackageName("com.ubercab.driver")?.platform,
+    )
+    assertEquals(
+      PlatformType.RAPIDO_CAPTAIN,
+      PlatformHandlerRegistry.forPackageName("com.rapido.rider")?.platform,
+    )
     assertEquals(
       PlatformType.RAPIDO_CAPTAIN,
       PlatformHandlerRegistry.forPackageName("com.rapido.captain")?.platform,
     )
     assertEquals(
       PlatformType.YATRI_SATHI,
+      PlatformHandlerRegistry.forPackageName("in.juspay.jatrisaathidriver")?.platform,
+    )
+    assertEquals(
+      PlatformType.YATRI_SATHI,
       PlatformHandlerRegistry.forPackageName("in.juspay.yatrisathipartner")?.platform,
+    )
+    assertEquals(
+      PlatformType.OLA_DRIVER,
+      PlatformHandlerRegistry.forPackageName("com.olacabs.oladriver")?.platform,
     )
     assertEquals(
       PlatformType.OLA_DRIVER,
