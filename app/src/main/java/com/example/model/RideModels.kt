@@ -8,11 +8,6 @@ enum class PlatformType(
   val shortTag: String,
   val packageNames: Set<String>,
 ) {
-  UBER_DRIVER(
-    displayName = "Uber Driver",
-    shortTag = "UBER",
-    packageNames = setOf("com.ubercab.driver", "com.ubercab.driver.lite", "com.uber.driver"),
-  ),
   PORTER_PARTNER(
     displayName = "Porter Partner",
     shortTag = "PORTER",
@@ -47,21 +42,6 @@ enum class PlatformType(
         "in.yatrisathi.driver",
         "com.yatrisathi.driver",
       ),
-  ),
-  OLA_DRIVER(
-    displayName = "Ola Driver",
-    shortTag = "OLA",
-    packageNames =
-      setOf(
-        "com.olacabs.oladriver",
-        "com.olacabs.driver",
-        "com.olacabs.partner",
-        "com.olacabs.olapartner",
-        "com.olacabs.driverapp",
-        "com.ola.driver",
-        "in.olacabs.driver",
-        "com.ani.ola.driver",
-      ),
   );
 
   companion object {
@@ -73,8 +53,6 @@ enum class PlatformType(
       // Fallback matching for cloned/regional driver APKs while strictly avoiding passenger apps
       if (normalized.contains("passenger") || normalized.contains("customer")) return null
       return when {
-        normalized.contains("ubercab") && normalized.contains("driver") -> UBER_DRIVER
-        normalized.contains("uber") && normalized.contains("driver") -> UBER_DRIVER
         normalized.contains("porter") && (normalized.contains("driver") || normalized.contains("partner")) ->
           PORTER_PARTNER
         normalized.contains("rapido") &&
@@ -84,9 +62,6 @@ enum class PlatformType(
           normalized.contains("yatrisathi") ||
           normalized.contains("nammayatri")) &&
           (normalized.contains("driver") || normalized.contains("partner")) -> YATRI_SATHI
-        (normalized.contains("olacabs") || normalized.contains("ola")) &&
-          (normalized.contains("driver") || normalized.contains("partner") || normalized.contains("captain")) ->
-          OLA_DRIVER
         else -> null
       }
     }
@@ -108,10 +83,10 @@ data class RideFilterConfig(
   companion object {
     const val DEFAULT_MIN_FARE_INR = 50.0
     const val DEFAULT_MAX_PICKUP_KM = 5.0
-    const val DEFAULT_MIN_EARNING_PER_KM_INR = 8.0
+    const val DEFAULT_MIN_EARNING_PER_KM_INR = 10.0
     const val DEFAULT_MAX_TRIP_KM = 30.0
     const val DEFAULT_DAILY_TARGET_INR = 1000.0
-    const val DEFAULT_ACCEPT_DELAY_MS = 350L
+    const val DEFAULT_ACCEPT_DELAY_MS = 650L
   }
 }
 
@@ -179,7 +154,6 @@ data class UiNodeSnapshot(
   val className: String? = null,
   val isClickable: Boolean = false,
   val isEnabled: Boolean = true,
-  val isVisibleToUser: Boolean = true,
   val bounds: Rect = Rect(),
   val children: List<UiNodeSnapshot> = emptyList(),
 ) {
@@ -197,7 +171,6 @@ data class UiNodeSnapshot(
 
   fun allVisibleTexts(): List<String> {
     return allNodes()
-      .filter { it.isVisibleToUser }
       .flatMap { listOfNotNull(it.text?.trim(), it.contentDescription?.trim()) }
       .filter { it.isNotEmpty() }
   }

@@ -95,7 +95,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
   val tripLockState by viewModel.tripLockState.collectAsStateWithLifecycle()
   val permissions by viewModel.permissions.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
-  val lastScanNote by viewModel.lastScanNote.collectAsStateWithLifecycle()
 
   var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
   var showPermissionPopup by rememberSaveable { mutableStateOf(false) }
@@ -266,7 +265,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 tripLockState = tripLockState,
                 permissions = permissions,
                 lastError = lastError,
-                lastScanNote = lastScanNote,
                 onToggleMaster = {
                   val turningOn = !masterEnabled
                   viewModel.setMasterEnabled(turningOn)

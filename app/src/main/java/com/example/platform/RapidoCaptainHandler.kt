@@ -13,9 +13,8 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
   private val offerCues =
     listOf(
       "accept",
-      "slide to accept",
-      "swipe to accept",
-      "drag to accept",
+      "slide",
+      "swipe",
       "pickup",
       "drop",
       "earning",
@@ -23,6 +22,9 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "ride request",
       "order",
       "away",
+      "min",
+      "km",
+      "cash",
       "rs",
       "₹",
     )
@@ -39,9 +41,18 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "গ্রহণ করুন",
     )
   private val sliderLabels =
-    listOf("Slide to Accept", "Swipe to Accept", "Drag to Accept", "Slide Right to Accept", "Swipe right", "Slide right")
+    listOf(
+      "Slide to Accept",
+      "Swipe to Accept",
+      "Drag to Accept",
+      "Slide Right to Accept",
+      "Swipe right",
+      "Slide right",
+      "Swipe to accept order",
+      "Slide to accept ride",
+    )
   private val bookingKeywords =
-    listOf("Bike Lite", "Bike", "Auto", "Cab Economy", "Cab", "Parcel", "Delivery", "Flash", "Metro")
+    listOf("Bike Lite", "Bike Boost", "Bike", "Auto Pet", "Auto", "Cab Economy", "Cab Premium", "Cab", "Parcel", "Delivery", "Flash", "Metro", "Pink", "Scooter")
   private val activeRideCues =
     listOf(
       "reached pickup",
@@ -92,10 +103,7 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       return null
     }
 
-    val action = findAcceptAction(root)
-    val hasOfferContext = PlatformParsingUtils.containsAnyCue(lines, offerCues) != null
-    if (!hasOfferContext && action == null) return null
-
+    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Rapido Ride")

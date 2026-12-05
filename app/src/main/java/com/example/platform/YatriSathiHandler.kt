@@ -34,7 +34,6 @@ class YatriSathiHandler : PlatformAutomationHandler {
       "Click to Accept",
       "Tap to Accept",
       "Accept Now",
-      "Confirm",
       "গ্রহণ করুন",
       "স্বীকার করুন",
       "स्वीकार करें",
@@ -90,10 +89,7 @@ class YatriSathiHandler : PlatformAutomationHandler {
       return null
     }
 
-    val action = findAcceptAction(root)
-    val hasOfferContext = PlatformParsingUtils.containsAnyCue(lines, offerCues) != null
-    if (!hasOfferContext && action == null) return null
-
+    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Yatri Ride")

@@ -150,9 +150,8 @@ internal object PlatformParsingUtils {
   ): AcceptActionTarget? {
     val nodesWithAncestors = root.allNodesWithAncestors()
 
-    // 1. Check Match buttons (e.g. Uber Trip Radar)
+    // 1. Check Match buttons (e.g. Trip Radar)
     for ((node, ancestors) in nodesWithAncestors) {
-      if (!node.isVisibleToUser) continue
       val label = nodeLabel(node) ?: continue
       if (matchLabels.any { label.equals(it, ignoreCase = true) || label.contains(it, ignoreCase = true) }) {
         val clickableAncestor = findButtonSizedClickableAncestor(node, ancestors)
@@ -173,7 +172,6 @@ internal object PlatformParsingUtils {
     // 2. Check explicit text-labeled slider tracks first (e.g. "Swipe to Accept" / "Slide to Accept")
     if (sliderLabels.isNotEmpty()) {
       for ((node, ancestors) in nodesWithAncestors) {
-        if (!node.isVisibleToUser) continue
         val label = nodeLabel(node).orEmpty()
         val isSliderText = sliderLabels.any { label.contains(it, ignoreCase = true) }
         if (isSliderText) {
@@ -199,7 +197,6 @@ internal object PlatformParsingUtils {
 
     // 3. Check standard Accept buttons (supports TextView inside clickable button container, Compose, Flutter, RN)
     for ((node, ancestors) in nodesWithAncestors) {
-      if (!node.isVisibleToUser) continue
       val label = nodeLabel(node) ?: continue
       val matches =
         !label.contains("slide", ignoreCase = true) &&
@@ -209,6 +206,9 @@ internal object PlatformParsingUtils {
           !label.contains("reject", ignoreCase = true) &&
           !label.contains("cancel", ignoreCase = true) &&
           !label.contains("ignore", ignoreCase = true) &&
+          !label.contains("terms", ignoreCase = true) &&
+          !label.contains("policy", ignoreCase = true) &&
+          !label.contains("privacy", ignoreCase = true) &&
           buttonLabels.any { target ->
             label.equals(target, ignoreCase = true) ||
               Regex("""(?<![\p{L}\p{N}])${Regex.escape(target)}(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)

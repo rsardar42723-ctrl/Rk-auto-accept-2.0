@@ -16,25 +16,16 @@
         <package android:name="com.rapido.captain" />
         <package android:name="com.rapido.captain.beta" />
         <package android:name="in.rapido.captain" />
-        <package android:name="com.ubercab.driver" />
-        <package android:name="com.ubercab.driver.lite" />
-        <package android:name="com.uber.driver" />
         <package android:name="com.theporter.android.driverapp" />
         <package android:name="com.porter.driver" />
+        <package android:name="com.porter.partner" />
+        <package android:name="in.porter.partner" />
         <package android:name="in.juspay.jatrisaathidriver" />
         <package android:name="in.juspay.jatrisaathipartner" />
         <package android:name="in.juspay.yatrisathipartner" />
         <package android:name="in.juspay.nammayatripartner" />
         <package android:name="in.yatrisathi.driver" />
         <package android:name="com.yatrisathi.driver" />
-        <package android:name="com.olacabs.oladriver" />
-        <package android:name="com.olacabs.driver" />
-        <package android:name="com.olacabs.partner" />
-        <package android:name="com.olacabs.olapartner" />
-        <package android:name="com.olacabs.driverapp" />
-        <package android:name="com.ola.driver" />
-        <package android:name="in.olacabs.driver" />
-        <package android:name="com.ani.ola.driver" />
     </queries>
 
     <application

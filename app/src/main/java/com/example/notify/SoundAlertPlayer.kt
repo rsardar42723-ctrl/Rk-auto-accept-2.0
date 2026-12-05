@@ -9,8 +9,13 @@ import kotlinx.coroutines.launch
 
 object SoundAlertPlayer {
   private val scope = CoroutineScope(Dispatchers.Default)
+  @Volatile private var lastPlayedMs = 0L
+  private const val MIN_CHIME_GAP_MS = 3_000L
 
   fun playMatchChime() {
+    val now = System.currentTimeMillis()
+    if (now - lastPlayedMs < MIN_CHIME_GAP_MS) return
+    lastPlayedMs = now
     scope.launch {
       var generator: ToneGenerator? = null
       try {

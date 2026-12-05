@@ -2,10 +2,8 @@ package com.example.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
-import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.data.SettingsRepository
@@ -24,11 +22,9 @@ import com.example.platform.PlatformHandlerRegistry
 import com.example.service.AutomationForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,7 +35,6 @@ class RideAccessibilityService : AccessibilityService() {
   private val duplicateGuard = DuplicateOfferGuard()
 
   private lateinit var repository: SettingsRepository
-  private var overlayPollJob: Job? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -48,39 +43,6 @@ class RideAccessibilityService : AccessibilityService() {
       repository.updateStatus(
         if (repository.isTripLockBlockingOffers()) AutomationStatus.TRIP_LOCKED else AutomationStatus.ACTIVE_MONITORING,
       )
-    }
-    startOverlayPollLoop()
-  }
-
-  private fun startOverlayPollLoop() {
-    overlayPollJob?.cancel()
-    overlayPollJob =
-      serviceScope.launch {
-        while (isActive) {
-          delay(OVERLAY_POLL_INTERVAL_MS)
-          if (!::repository.isInitialized) continue
-          if (!repository.masterEnabled.value) continue
-          if (repository.isTripLockBlockingOffers()) continue
-          if (!isDeviceInteractive()) continue
-
-          val config = repository.filterConfig.value
-          val match = scanWindowsForOffers(event = null, enabledPlatforms = config.enabledPlatforms) ?: continue
-          val (handler, offer) = match
-          if (duplicateGuard.tryAcquire(offer)) {
-            launch {
-              processDetectedOffer(handler, offer)
-            }
-          }
-        }
-      }
-  }
-
-  private fun isDeviceInteractive(): Boolean {
-    return try {
-      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-      pm?.isInteractive != false
-    } catch (_: Throwable) {
-      true
     }
   }
 
@@ -122,7 +84,6 @@ class RideAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
-    overlayPollJob?.cancel()
     serviceScope.cancel()
     super.onDestroy()
   }
@@ -268,10 +229,6 @@ class RideAccessibilityService : AccessibilityService() {
 
       if (!evaluation.matched) {
         repository.recordIgnoredOffer()
-        val reason = evaluation.failureReasons.firstOrNull() ?: "Filter mismatch"
-        repository.updateLastScanNote(
-          "Skipped ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} ($reason)",
-        )
         if (config.stopOnDailyTarget && stats.earnedInr >= config.dailyEarningTargetInr) {
           repository.setMasterEnabled(false)
           repository.updateStatus(AutomationStatus.TARGET_REACHED)
@@ -280,14 +237,6 @@ class RideAccessibilityService : AccessibilityService() {
           repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         }
         return
-      }
-
-      repository.updateLastScanNote(
-        "Accepting ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} (${offer.bookingType})",
-      )
-
-      if (config.soundAlertEnabled) {
-        SoundAlertPlayer.playMatchChime()
       }
 
       if (config.acceptDelayMs > 0) {
@@ -324,7 +273,7 @@ class RideAccessibilityService : AccessibilityService() {
           break
         }
         if (pendingCandidate != null) {
-          delay(220L)
+          delay(250L)
           continue
         }
         break
@@ -332,9 +281,6 @@ class RideAccessibilityService : AccessibilityService() {
 
       if (actionTarget == null || actionTarget is AcceptActionTarget.PendingDelayed) {
         duplicateGuard.releaseCooldown(offer)
-        repository.updateLastScanNote(
-          "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Accept button not ready",
-        )
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
       }
@@ -345,27 +291,19 @@ class RideAccessibilityService : AccessibilityService() {
         }
       if (!dispatched) {
         duplicateGuard.releaseCooldown(offer)
-        repository.updateLastScanNote(
-          "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Tap dispatch failed",
-        )
         repository.updateStatus(AutomationStatus.ACTIVE_MONITORING)
         return
+      }
+
+      if (config.soundAlertEnabled) {
+        SoundAlertPlayer.playMatchChime()
       }
 
       repository.updateStatus(AutomationStatus.VERIFYING_ACCEPTANCE)
       val verification = verifyResultingScreen(handler, offer, actionTarget)
       when (verification) {
-        is AcceptanceVerification.OfferStillActive -> {
-          duplicateGuard.releaseCooldown(offer)
-          repository.updateLastScanNote(
-            "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: Offer still open, retrying",
-          )
-        }
         is AcceptanceVerification.ConfirmedAccepted -> {
           repository.recordAcceptedRide(offer.fareInr)
-          repository.updateLastScanNote(
-            "Accepted ${offer.platform.shortTag} ₹${offer.fareInr.toInt()}",
-          )
           if (config.tripCompletionLockEnabled) {
             repository.lockActiveTrip(offer.platform, offer.fareInr)
           }
@@ -386,16 +324,9 @@ class RideAccessibilityService : AccessibilityService() {
             return
           }
         }
-        is AcceptanceVerification.ExpiredOrTaken -> {
-          repository.updateLastScanNote(
-            "${offer.platform.shortTag} ₹${offer.fareInr.toInt()}: ${verification.reason}",
-          )
-        }
-        is AcceptanceVerification.UnknownScreen -> {
-          repository.updateLastScanNote(
-            "Tapped ${offer.platform.shortTag} ₹${offer.fareInr.toInt()} (${actionTarget.label()})",
-          )
-        }
+        is AcceptanceVerification.OfferStillActive,
+        is AcceptanceVerification.ExpiredOrTaken,
+        is AcceptanceVerification.UnknownScreen -> Unit
       }
 
       repository.updateStatus(
@@ -410,20 +341,12 @@ class RideAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun AcceptActionTarget.label(): String {
-    return when (this) {
-      is AcceptActionTarget.ClickNode -> label
-      is AcceptActionTarget.SlideGesture -> label
-      is AcceptActionTarget.PendingDelayed -> reason
-    }
-  }
-
   private suspend fun verifyResultingScreen(
     handler: PlatformAutomationHandler,
     offer: RideOffer,
     previousTarget: AcceptActionTarget,
   ): AcceptanceVerification {
-    val delays = listOf(380L, 520L, 700L)
+    val delays = listOf(550L, 750L, 950L)
     var lastResult: AcceptanceVerification = AcceptanceVerification.UnknownScreen("No window available")
     for ((attemptIdx, waitMs) in delays.withIndex()) {
       delay(waitMs)
@@ -460,24 +383,18 @@ class RideAccessibilityService : AccessibilityService() {
   private fun executeAcceptTarget(platform: PlatformType, target: AcceptActionTarget): Boolean {
     return when (target) {
       is AcceptActionTarget.ClickNode -> {
-        val dm = resources.displayMetrics
-        val cx = target.bounds.exactCenterX()
-        val cy = target.bounds.exactCenterY()
-        val withinScreen =
-          (dm.widthPixels <= 0 || cx in 1f..(dm.widthPixels - 1f)) &&
-            (dm.heightPixels <= 0 || cy in 1f..(dm.heightPixels - 1f))
         val validBounds =
           target.bounds.width() > 4 &&
             target.bounds.height() > 4 &&
-            cx > 0f &&
-            cy > 0f &&
-            withinScreen
+            target.bounds.centerX() > 0 &&
+            target.bounds.centerY() > 0
 
         val tappedByGesture =
           if (validBounds) {
-            performTapGesture(cx, cy) {
-              performNativeNodeClick(platform, target)
-            }
+            performTapGesture(
+              target.bounds.exactCenterX(),
+              target.bounds.exactCenterY(),
+            )
           } else {
             false
           }
@@ -511,25 +428,11 @@ class RideAccessibilityService : AccessibilityService() {
     return node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
   }
 
-  private fun performTapGesture(
-    x: Float,
-    y: Float,
-    onCancelledFallback: (() -> Unit)? = null,
-  ): Boolean {
+  private fun performTapGesture(x: Float, y: Float): Boolean {
     val path = Path().apply { moveTo(x, y) }
     val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
     val gesture = GestureDescription.Builder().addStroke(stroke).build()
-    val callback =
-      if (onCancelledFallback != null) {
-        object : GestureResultCallback() {
-          override fun onCancelled(gestureDescription: GestureDescription?) {
-            onCancelledFallback()
-          }
-        }
-      } else {
-        null
-      }
-    return dispatchGesture(gesture, callback, null)
+    return dispatchGesture(gesture, null, null)
   }
 
   private fun findClickableNodeByBoundsOrText(
@@ -537,7 +440,6 @@ class RideAccessibilityService : AccessibilityService() {
     targetBounds: Rect,
     targetLabel: String,
   ): AccessibilityNodeInfo? {
-    if (!node.isVisibleToUser) return null
     val rect = Rect()
     node.getBoundsInScreen(rect)
     val label = node.text?.toString()?.trim() ?: node.contentDescription?.toString()?.trim()
@@ -595,7 +497,6 @@ class RideAccessibilityService : AccessibilityService() {
       className = node.className?.toString(),
       isClickable = node.isClickable,
       isEnabled = node.isEnabled,
-      isVisibleToUser = node.isVisibleToUser,
       bounds = bounds,
       children = children,
     )
@@ -604,6 +505,5 @@ class RideAccessibilityService : AccessibilityService() {
   companion object {
     private const val MAX_TREE_DEPTH = 48
     private const val TRIP_UNLOCK_GRACE_MS = 3_500L
-    private const val OVERLAY_POLL_INTERVAL_MS = 400L
   }
 }

@@ -32,11 +32,11 @@ class FilterAndRepositoryTest {
 
     val validOffer =
       RideOffer(
-        platform = PlatformType.UBER_DRIVER,
+        platform = PlatformType.RAPIDO_CAPTAIN,
         fareInr = 120.0,
         pickupDistanceKm = 2.0,
         tripDistanceKm = 8.0,
-        bookingType = "UberGo",
+        bookingType = "Bike",
         rawSummary = "Valid",
       )
     val pass = filterEngine.evaluate(validOffer, config, stats)
@@ -58,16 +58,16 @@ class FilterAndRepositoryTest {
     val disabledPlatformConfig = config.copy(enabledPlatforms = setOf(PlatformType.PORTER_PARTNER))
     assertFalse(filterEngine.evaluate(validOffer, disabledPlatformConfig, stats).matched)
 
-    val timeOnlyUberOffer =
+    val timeOnlyYatriOffer =
       RideOffer(
-        platform = PlatformType.UBER_DRIVER,
+        platform = PlatformType.YATRI_SATHI,
         fareInr = 160.0,
         pickupDistanceKm = 1.4,
         tripDistanceKm = null,
-        bookingType = "UberGo",
+        bookingType = "AC Cab",
         rawSummary = "4 mins (1.4 km) away | 18 mins",
       )
-    assertTrue(filterEngine.evaluate(timeOnlyUberOffer, config, stats).matched)
+    assertTrue(filterEngine.evaluate(timeOnlyYatriOffer, config, stats).matched)
   }
 
   @Test
@@ -76,11 +76,11 @@ class FilterAndRepositoryTest {
     val guard = DuplicateOfferGuard(cooldownMs = 15_000L, clockMs = { fakeClock })
     val offer =
       RideOffer(
-        platform = PlatformType.UBER_DRIVER,
+        platform = PlatformType.YATRI_SATHI,
         fareInr = 210.0,
         pickupDistanceKm = 1.5,
         tripDistanceKm = 12.0,
-        bookingType = "UberGo",
+        bookingType = "AC Cab",
         rawSummary = "Test",
       )
 
@@ -111,7 +111,7 @@ class FilterAndRepositoryTest {
         soundAlertEnabled = false,
         stopOnDailyTarget = true,
         tripCompletionLockEnabled = true,
-        enabledPlatforms = setOf(PlatformType.UBER_DRIVER, PlatformType.PORTER_PARTNER),
+        enabledPlatforms = setOf(PlatformType.YATRI_SATHI, PlatformType.PORTER_PARTNER),
       )
     repo1.saveFilterConfig(custom)
     repo1.recordAcceptedRide(180.0)
@@ -136,10 +136,10 @@ class FilterAndRepositoryTest {
     repo.setTripCompletionLockEnabled(true)
     assertFalse(repo.isTripLockBlockingOffers())
 
-    repo.lockActiveTrip(PlatformType.UBER_DRIVER, 220.0)
+    repo.lockActiveTrip(PlatformType.YATRI_SATHI, 220.0)
     assertTrue(repo.isTripLockBlockingOffers())
     assertEquals(AutomationStatus.TRIP_LOCKED, repo.automationStatus.value)
-    assertEquals(PlatformType.UBER_DRIVER, repo.tripLockState.value.platform)
+    assertEquals(PlatformType.YATRI_SATHI, repo.tripLockState.value.platform)
 
     repo.unlockActiveTrip()
     assertFalse(repo.isTripLockBlockingOffers())
@@ -201,20 +201,22 @@ class FilterAndRepositoryTest {
   }
 
   @Test
-  fun `upgrading from legacy platform prefs automatically enables newly added platforms`() {
+  fun `upgrading from legacy platform prefs keeps valid platforms and drops removed ones cleanly`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = context.getSharedPreferences(SettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
     prefs.edit()
       .clear()
-      .putStringSet("enabled_platforms", setOf(PlatformType.PORTER_PARTNER.name, PlatformType.UBER_DRIVER.name))
+      .putStringSet("enabled_platforms", setOf(PlatformType.PORTER_PARTNER.name, "UBER_DRIVER", "OLA_DRIVER"))
+      .putBoolean("trip_lock_active", true)
+      .putString("trip_lock_platform", "UBER_DRIVER")
       .commit()
 
     val upgradedRepo = SettingsRepository(context)
     val enabled = upgradedRepo.filterConfig.value.enabledPlatforms
+    assertEquals(3, enabled.size)
     assertTrue(PlatformType.PORTER_PARTNER in enabled)
-    assertTrue(PlatformType.UBER_DRIVER in enabled)
     assertTrue(PlatformType.RAPIDO_CAPTAIN in enabled)
     assertTrue(PlatformType.YATRI_SATHI in enabled)
-    assertTrue(PlatformType.OLA_DRIVER in enabled)
+    assertFalse(upgradedRepo.isTripLockBlockingOffers())
   }
 }

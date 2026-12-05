@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">RK Auto Accept 2.0</string>
-    <string name="accessibility_service_description">Monitors supported driver apps (Uber Driver, Porter Partner) to read ride offer cards, apply your fare and distance filters, pause during active trips, and perform tap or slide actions when Master Automation is ON.</string>
+    <string name="accessibility_service_description">Monitors supported driver apps (Porter Partner, Rapido Captain, Yatri Sathi) to read ride offer cards, apply your fare and distance filters, pause during active trips, and perform tap or slide actions when Master Automation is ON.</string>
 </resources>

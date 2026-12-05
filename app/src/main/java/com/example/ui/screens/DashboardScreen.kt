@@ -68,7 +68,6 @@ fun DashboardScreen(
   tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
   lastError: String?,
-  lastScanNote: String? = null,
   onToggleMaster: () -> Unit,
   onTogglePlatform: (PlatformType) -> Unit,
   onToggleTripCompletionLock: (Boolean) -> Unit,
@@ -101,7 +100,7 @@ fun DashboardScreen(
             modifier = Modifier.testTag("brand_title"),
           )
           Text(
-            text = "UBER • PORTER • RAPIDO • YATRI • OLA",
+            text = "PORTER • RAPIDO • YATRI SATHI",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
           )
@@ -236,14 +235,6 @@ fun DashboardScreen(
           ) {
             Text("RESET DAY", style = MaterialTheme.typography.labelSmall, color = CyberCyan)
           }
-        }
-        if (!lastScanNote.isNullOrBlank()) {
-          Text(
-            text = lastScanNote,
-            style = MaterialTheme.typography.labelSmall,
-            color = CyberCyan,
-            modifier = Modifier.testTag("last_scan_note"),
-          )
         }
       }
     }

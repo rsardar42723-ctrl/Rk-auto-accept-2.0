@@ -54,6 +54,8 @@ jobs:
           rm -rf app/src/main/java/com/example/voice
           rm -f app/src/main/java/com/example/ui/screens/AiControlScreen.kt
           rm -f app/src/test/java/com/example/RkVoiceCommandParserTest.kt
+          rm -f app/src/main/java/com/example/platform/UberDriverHandler.kt
+          rm -f app/src/main/java/com/example/platform/OlaDriverHandler.kt
 
       - name: Build APK
         run: |

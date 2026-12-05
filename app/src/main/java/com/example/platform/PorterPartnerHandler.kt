@@ -79,10 +79,7 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       return null
     }
 
-    val action = findAcceptAction(root)
-    val hasOfferContext = PlatformParsingUtils.containsAnyCue(lines, offerCues) != null
-    if (!hasOfferContext && action == null) return null
-
+    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Delivery")

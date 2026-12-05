@@ -123,7 +123,7 @@ fun FiltersScreen(
             label = "Minimum Earning per km (₹/km)",
             value = minPerKmText,
             onValueChange = { minPerKmText = it },
-            supportingText = "Default: ₹8/km",
+            supportingText = "Default: ₹10/km",
             tag = "input_min_per_km",
           )
           FilterNumericField(

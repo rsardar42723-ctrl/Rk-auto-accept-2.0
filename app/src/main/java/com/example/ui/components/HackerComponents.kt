@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocalTaxi
 import androidx.compose.material.icons.filled.LockClock
@@ -593,11 +592,9 @@ fun PlatformModuleRow(
 ) {
   val icon =
     when (platform) {
-      PlatformType.UBER_DRIVER -> Icons.Filled.DirectionsCar
       PlatformType.PORTER_PARTNER -> Icons.Filled.LocalShipping
       PlatformType.RAPIDO_CAPTAIN -> Icons.Filled.TwoWheeler
       PlatformType.YATRI_SATHI -> Icons.Filled.LocalTaxi
-      PlatformType.OLA_DRIVER -> Icons.Filled.LocalTaxi
     }
   val statusText = if (enabled) "Auto accept ON" else "Paused"
 

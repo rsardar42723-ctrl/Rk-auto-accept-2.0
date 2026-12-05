@@ -22,11 +22,9 @@ interface PlatformAutomationHandler {
 object PlatformHandlerRegistry {
   private val handlers: List<PlatformAutomationHandler> =
     listOf(
-      UberDriverHandler(),
       PorterPartnerHandler(),
       RapidoCaptainHandler(),
       YatriSathiHandler(),
-      OlaDriverHandler(),
     )
 
   fun forPlatform(platform: PlatformType): PlatformAutomationHandler {

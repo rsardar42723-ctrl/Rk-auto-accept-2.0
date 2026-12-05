@@ -47,9 +47,6 @@ class SettingsRepository(
   private val _lastError = MutableStateFlow<String?>(null)
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
-  private val _lastScanNote = MutableStateFlow<String?>(null)
-  val lastScanNote: StateFlow<String?> = _lastScanNote.asStateFlow()
-
   private fun loadFilterConfig(): RideFilterConfig {
     val allPlatformNames = PlatformType.entries.map { it.name }.toSet()
     val rawPlatforms =
@@ -103,7 +100,7 @@ class SettingsRepository(
     val platform =
       prefs.getString(KEY_TRIP_LOCK_PLATFORM, null)?.let { name ->
         runCatching { PlatformType.valueOf(name) }.getOrNull()
-      }
+      } ?: return ActiveTripLockState()
     val fare = prefs.getFloat(KEY_TRIP_LOCK_FARE, 0f).toDouble()
     val lockedAtMs = prefs.getLong(KEY_TRIP_LOCK_AT, 0L)
     return ActiveTripLockState(
@@ -223,10 +220,6 @@ class SettingsRepository(
   fun updateStatus(status: AutomationStatus, errorMessage: String? = null) {
     _automationStatus.value = status
     _lastError.value = errorMessage
-  }
-
-  fun updateLastScanNote(note: String?) {
-    _lastScanNote.value = note
   }
 
   fun recordAcceptedRide(fareInr: Double) {
