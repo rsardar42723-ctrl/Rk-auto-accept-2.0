@@ -5,7 +5,7 @@ plugins {
   alias(libs.plugins.google.devtools.ksp) apply false
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
-plugins {
+{
     // Make sure that you have the AGP plugin 8.1+ dependency
     id("com.android.application") version "8.1.4" apply false
     // ...
@@ -16,4 +16,3 @@ plugins {
     // Add the dependency for the Crashlytics Gradle plugin
     id("com.google.firebase.crashlytics") version "3.0.8" apply false
 }
-
