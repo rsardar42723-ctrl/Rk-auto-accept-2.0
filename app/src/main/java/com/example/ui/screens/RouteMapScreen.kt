@@ -174,21 +174,14 @@ fun RouteMapScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
-          Text(
-            text = "TODAY'S ROUTE MAP",
-            style =
-              MaterialTheme.typography.headlineSmall.copy(
-                brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
-                shadow = Shadow(color = NeonGreen.copy(alpha = 0.35f), blurRadius = 12f),
-              ),
-          )
-          Text(
-            text = "DAILY DISTANCE & LIVE ROUTE",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-          )
-        }
+        Text(
+          text = "TODAY'S ROUTE MAP",
+          style =
+            MaterialTheme.typography.headlineSmall.copy(
+              brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
+              shadow = Shadow(color = NeonGreen.copy(alpha = 0.35f), blurRadius = 12f),
+            ),
+        )
 
         Surface(
           shape = RoundedCornerShape(8.dp),
@@ -242,23 +235,12 @@ fun RouteMapScreen(
             )
           }
           Spacer(modifier = Modifier.width(10.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "All-Day GPS Distance Tracking",
-              style = MaterialTheme.typography.titleMedium,
-              color = TextPrimary,
-            )
-            Text(
-              text =
-                when {
-                  !locationGranted -> "Grant Location permission to start recording km"
-                  routeState.trackingEnabled -> "Recording route • Toggle OFF anytime to save battery"
-                  else -> "Currently OFF • Tap switch when ready to track"
-                },
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextMuted,
-            )
-          }
+          Text(
+            text = "All-Day GPS Distance Tracking",
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            modifier = Modifier.weight(1f),
+          )
           Switch(
             checked = routeState.trackingEnabled,
             onCheckedChange = onToggleTracking,
@@ -341,12 +323,16 @@ fun RouteMapScreen(
         val lastUpdateText =
           routeState.lastUpdatedMs?.let { ts ->
             "Updated: ${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ts))}"
-          } ?: "Resets automatically each new day"
-        Text(
-          text = lastUpdateText,
-          style = MaterialTheme.typography.labelSmall,
-          color = TextMuted,
-        )
+          }
+        if (lastUpdateText != null) {
+          Text(
+            text = lastUpdateText,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+          )
+        } else {
+          Spacer(modifier = Modifier.width(1.dp))
+        }
 
         OutlinedButton(
           onClick = onResetRoute,
@@ -592,18 +578,6 @@ private fun DarkRouteMapCanvasCard(
                 if (trackingEnabled) "Waiting for GPS lock..." else "No route recorded today",
               style = MaterialTheme.typography.titleSmall,
               color = TextPrimary,
-            )
-            Text(
-              text =
-                if (!locationGranted) {
-                  "Allow Location access to trace your daily travel line and km."
-                } else if (trackingEnabled) {
-                  "Start moving with GPS ON to draw your live line on the map."
-                } else {
-                  "Turn ON All-Day GPS Tracking to measure km and draw the map line."
-                },
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextSecondary,
             )
             if (!trackingEnabled || !locationGranted) {
               Button(

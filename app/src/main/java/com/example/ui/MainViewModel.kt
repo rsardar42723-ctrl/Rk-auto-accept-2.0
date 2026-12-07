@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
+import com.example.data.RemoteControlStateHolder
 import com.example.data.RouteRepository
 import com.example.data.SettingsRepository
 import com.example.model.ActiveTripLockState
@@ -13,6 +14,7 @@ import com.example.model.PlatformType
 import com.example.model.RideFilterConfig
 import com.example.service.AutomationForegroundService
 import com.example.service.RouteTrackingForegroundService
+import com.example.util.ConnectivityMonitor
 import com.example.util.PermissionChecker
 import com.example.util.PermissionStatusSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val appContext: Context = application.applicationContext
   private val repository = SettingsRepository.getInstance(appContext)
   private val routeRepository = RouteRepository.getInstance(appContext)
+  private val connectivityMonitor = ConnectivityMonitor.getInstance(appContext)
+  private val remoteControl = RemoteControlStateHolder.getInstance(appContext)
 
   val filterConfig: StateFlow<RideFilterConfig> = repository.filterConfig
   val dailyStats: StateFlow<DailyStats> = repository.dailyStats
@@ -59,7 +63,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     if (routeRepository.routeState.value.trackingEnabled) {
-      if (snapshot.locationGranted) {
+      if (snapshot.locationGranted &&
+        connectivityMonitor.isOnlineNow() &&
+        remoteControl.canRunRouteTrackingNow()
+      ) {
         RouteTrackingForegroundService.start(appContext)
       } else {
         routeRepository.setTrackingEnabled(false)
@@ -79,6 +86,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _permissions.value = perms
 
     if (enabled) {
+      if (!connectivityMonitor.isOnlineNow()) {
+        repository.setMasterEnabled(false)
+        repository.updateStatus(AutomationStatus.ERROR, "Turn on Mobile Data or Wi-Fi to run Auto Accept.")
+        return
+      }
+      if (remoteControl.policy.value.sessionAuthorized && !remoteControl.canRunAutoAcceptNow()) {
+        repository.setMasterEnabled(false)
+        repository.updateStatus(AutomationStatus.STANDBY, "Auto Accept is paused by remote admin controls.")
+        return
+      }
       repository.setMasterEnabled(true)
       AutomationForegroundService.start(appContext)
       if (!perms.accessibilityEnabled) {
@@ -100,6 +117,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val perms = PermissionChecker.inspect(appContext)
     _permissions.value = perms
     if (enabled) {
+      if (!connectivityMonitor.isOnlineNow() ||
+        (remoteControl.policy.value.sessionAuthorized && !remoteControl.canRunRouteTrackingNow())
+      ) {
+        routeRepository.setTrackingEnabled(false)
+        return false
+      }
       if (!perms.locationGranted) {
         routeRepository.setTrackingEnabled(false)
         return false

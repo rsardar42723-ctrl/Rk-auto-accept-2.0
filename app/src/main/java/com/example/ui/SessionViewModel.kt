@@ -1,0 +1,575 @@
+package com.example.ui
+
+import android.content.Context
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.GoogleAuthHelper
+import com.example.data.AdminSecretCheckResult
+import com.example.data.FirebaseSyncRepository
+import com.example.data.RemoteControlStateHolder
+import com.example.data.RemotePolicySnapshot
+import com.example.data.SettingsRepository
+import com.example.model.AppConfig
+import com.example.model.BroadcastMessage
+import com.example.model.UiState
+import com.example.model.UserRecord
+import com.example.notify.NotificationHelper
+import com.example.service.AutomationForegroundService
+import com.example.service.RouteTrackingForegroundService
+import com.example.util.ConnectivityMonitor
+import com.example.util.SecurityHashUtil
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class LoginUiState(
+  val phone: String = "",
+  val email: String = "",
+  val otpCode: String = "",
+  val otpSent: Boolean = false,
+  val issuedOtpNotice: String? = null,
+  val isBusy: Boolean = false,
+  val errorMessage: String? = null,
+)
+
+data class AdminAuthUiState(
+  val inAdminFlow: Boolean = false,
+  val secretInput: String = "",
+  val newSecretInput: String = "",
+  val confirmNewSecretInput: String = "",
+  val needsInitialSetup: Boolean = false,
+  val isResettingSecret: Boolean = false,
+  val canResetSecret: Boolean = false,
+  val isVerifiedAdminSession: Boolean = false,
+  val isBusy: Boolean = false,
+  val errorMessage: String? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SessionViewModel(
+  private val appContext: Context,
+  private val connectivityMonitor: ConnectivityMonitor,
+  private val syncRepository: FirebaseSyncRepository,
+  private val remoteControl: RemoteControlStateHolder,
+  private val settingsRepository: SettingsRepository,
+) : ViewModel() {
+
+  private val auth = runCatching { Firebase.auth }.getOrNull()
+
+  val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
+  val policySnapshot: StateFlow<RemotePolicySnapshot> = remoteControl.policy
+  val adminSessionVerified: StateFlow<Boolean> = remoteControl.adminSessionVerified
+
+  private val _currentUser = MutableStateFlow<FirebaseUser?>(auth?.currentUser)
+  val currentUser: StateFlow<FirebaseUser?> = _currentUser.asStateFlow()
+
+  private val _loginState = MutableStateFlow(LoginUiState())
+  val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
+
+  private val _adminAuthState = MutableStateFlow(AdminAuthUiState())
+  val adminAuthState: StateFlow<AdminAuthUiState> = _adminAuthState.asStateFlow()
+
+  private val _latestUnseenBroadcast = MutableStateFlow<BroadcastMessage?>(null)
+  val latestUnseenBroadcast: StateFlow<BroadcastMessage?> = _latestUnseenBroadcast.asStateFlow()
+
+  private fun isBootstrappedOwner(user: FirebaseUser?): Boolean {
+    return user?.email?.trim().equals(FirebaseSyncRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) &&
+      user?.isEmailVerified == true
+  }
+
+  private val authListener =
+    FirebaseAuth.AuthStateListener { firebaseAuth ->
+      val user = firebaseAuth.currentUser
+      _currentUser.value = user
+      _adminAuthState.value = _adminAuthState.value.copy(canResetSecret = isBootstrappedOwner(user))
+      if (user == null) {
+        _adminAuthState.value = AdminAuthUiState()
+        remoteControl.clearSession()
+      }
+    }
+
+  val userProfileState: StateFlow<UiState<UserRecord?>> =
+    combine(isOnline, _currentUser) { online, user -> online to user?.uid }
+      .flatMapLatest { (online, uid) ->
+        if (!online || uid.isNullOrBlank()) {
+          flowOf(UiState.Success(null))
+        } else {
+          syncRepository.observeCurrentUser(uid).asUiState("Failed to sync user status")
+        }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+  val globalConfigState: StateFlow<UiState<AppConfig>> =
+    combine(isOnline, _currentUser) { online, user -> online to user?.uid }
+      .flatMapLatest { (online, uid) ->
+        if (!online || uid.isNullOrBlank()) {
+          flowOf(UiState.Success(AppConfig()))
+        } else {
+          syncRepository.observeGlobalConfig(uid).asUiState("Failed to sync app settings")
+        }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(AppConfig()))
+
+  val activeBroadcastsState: StateFlow<UiState<List<BroadcastMessage>>> =
+    combine(isOnline, _currentUser, userProfileState) { online, user, profileState ->
+      val profile = (profileState as? UiState.Success)?.data
+      Triple(online, user?.uid, profile?.otpVerified == true && !profile.blocked)
+    }.flatMapLatest { (online, uid, activeAuthorized) ->
+      if (!online || uid.isNullOrBlank() || !activeAuthorized) {
+        flowOf(UiState.Success(emptyList()))
+      } else {
+        syncRepository.observeActiveBroadcasts(uid).asUiState("Failed to load announcements")
+      }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+  init {
+    auth?.addAuthStateListener(authListener)
+
+    viewModelScope.launch {
+      combine(
+        isOnline,
+        _currentUser,
+        userProfileState,
+        globalConfigState,
+      ) { online, user, profileUi, configUi ->
+        val profile = (profileUi as? UiState.Success)?.data
+        val config = (configUi as? UiState.Success)?.data ?: AppConfig()
+        val authorized =
+          online &&
+            user != null &&
+            profile != null &&
+            profile.otpVerified &&
+            !profile.blocked &&
+            !config.maintenanceMode
+        RemotePolicySnapshot(
+          sessionAuthorized = authorized,
+          userBlocked = profile?.blocked == true,
+          maintenanceMode = config.maintenanceMode,
+          maintenanceMessage = config.maintenanceMessage,
+          autoAcceptEnabled = config.autoAcceptEnabled,
+          routeTrackingEnabled = config.routeTrackingEnabled,
+          broadcastsEnabled = config.broadcastsEnabled,
+        )
+      }.collect { nextPolicy ->
+        remoteControl.updatePolicy(
+          sessionAuthorized = nextPolicy.sessionAuthorized,
+          userBlocked = nextPolicy.userBlocked,
+          maintenanceMode = nextPolicy.maintenanceMode,
+          maintenanceMessage = nextPolicy.maintenanceMessage,
+          autoAcceptEnabled = nextPolicy.autoAcceptEnabled,
+          routeTrackingEnabled = nextPolicy.routeTrackingEnabled,
+          broadcastsEnabled = nextPolicy.broadcastsEnabled,
+        )
+
+        if (!isOnline.value || !nextPolicy.canRunAutoAccept) {
+          if (settingsRepository.masterEnabled.value) {
+            settingsRepository.setMasterEnabled(false)
+            AutomationForegroundService.stop(
+              appContext,
+              when {
+                !isOnline.value -> "Internet connection required."
+                nextPolicy.userBlocked -> "Account blocked by admin."
+                nextPolicy.maintenanceMode -> "App is in maintenance mode."
+                else -> "Auto-accept temporarily disabled by admin."
+              },
+            )
+          }
+        }
+        if (!isOnline.value || !nextPolicy.canRunRouteTracking) {
+          RouteTrackingForegroundService.stop(appContext)
+        }
+      }
+    }
+
+    viewModelScope.launch {
+      combine(activeBroadcastsState, policySnapshot) { broadcastsUi, policy ->
+        val list = (broadcastsUi as? UiState.Success)?.data.orEmpty()
+        list to policy
+      }.collect { (broadcasts, policy) ->
+        if (!policy.sessionAuthorized || !policy.broadcastsEnabled) return@collect
+        val newest = broadcasts.firstOrNull() ?: return@collect
+        if (newest.id.isNotBlank() && newest.id != remoteControl.getLastSeenBroadcastId()) {
+          remoteControl.setLastSeenBroadcastId(newest.id)
+          _latestUnseenBroadcast.value = newest
+          NotificationHelper.notifyAdminBroadcast(appContext, newest.title, newest.message)
+        }
+      }
+    }
+  }
+
+  override fun onCleared() {
+    auth?.removeAuthStateListener(authListener)
+    super.onCleared()
+  }
+
+  fun refreshConnectivity(): Boolean {
+    return connectivityMonitor.refresh()
+  }
+
+  fun onPhoneChanged(value: String) {
+    _loginState.value = _loginState.value.copy(phone = value, errorMessage = null)
+  }
+
+  fun onEmailChanged(value: String) {
+    _loginState.value = _loginState.value.copy(email = value, errorMessage = null)
+  }
+
+  fun onOtpChanged(value: String) {
+    _loginState.value = _loginState.value.copy(otpCode = value, errorMessage = null)
+  }
+
+  fun onGoogleSignInSuccess() {
+    val user = auth?.currentUser
+    _currentUser.value = user
+    _loginState.value = _loginState.value.copy(errorMessage = null)
+    _adminAuthState.value =
+      _adminAuthState.value.copy(
+        canResetSecret = isBootstrappedOwner(user),
+        errorMessage = null,
+      )
+  }
+
+  fun onGoogleSignInError(message: String) {
+    if (_adminAuthState.value.inAdminFlow) {
+      _adminAuthState.value = _adminAuthState.value.copy(errorMessage = message)
+    } else {
+      _loginState.value = _loginState.value.copy(errorMessage = message)
+    }
+  }
+
+  fun sendVerificationOtp() {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Internet connection required. Turn on Mobile Data or Wi-Fi.")
+      return
+    }
+    val phone = _loginState.value.phone.trim()
+    val email = _loginState.value.email.trim()
+    if (phone.isEmpty() && email.isEmpty()) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Enter either a Phone Number or an Email Address.")
+      return
+    }
+    if (phone.isNotEmpty() && phone.length !in 6..24) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid phone number.")
+      return
+    }
+    if (email.isNotEmpty() && (email.length < 3 || !email.contains("@"))) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid email address.")
+      return
+    }
+    if (auth?.currentUser == null) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Please sign in with Google above first to verify your account.")
+      return
+    }
+
+    val generatedOtp = SecurityHashUtil.generateAlphanumericOtp(6)
+    val codeHash = SecurityHashUtil.sha256Hex(generatedOtp)
+    val expiresAtMs = System.currentTimeMillis() + 10 * 60_000L
+
+    viewModelScope.launch {
+      _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null)
+      val result =
+        syncRepository.upsertUserContactAndIssueOtp(
+          phone = phone,
+          email = email,
+          codeHash = codeHash,
+          expiresAtMs = expiresAtMs,
+        )
+      result.fold(
+        onSuccess = {
+          NotificationHelper.notifyOtpVerificationCode(appContext, generatedOtp)
+          _loginState.value =
+            _loginState.value.copy(
+              isBusy = false,
+              otpSent = true,
+              issuedOtpNotice = "OTP: $generatedOtp",
+              errorMessage = null,
+            )
+        },
+        onFailure = { error ->
+          _loginState.value =
+            _loginState.value.copy(
+              isBusy = false,
+              errorMessage = error.localizedMessage ?: "Failed to generate verification code.",
+            )
+        },
+      )
+    }
+  }
+
+  fun verifyOtpAndSignIn() {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Internet connection required. Turn on Mobile Data or Wi-Fi.")
+      return
+    }
+    val state = _loginState.value
+    val enteredOtp = state.otpCode.trim()
+    if (enteredOtp.isEmpty() || !state.otpSent) {
+      _loginState.value = state.copy(errorMessage = "Invalid OTP")
+      return
+    }
+    if (auth?.currentUser == null) {
+      _loginState.value = state.copy(errorMessage = "Please sign in with Google first.")
+      return
+    }
+
+    viewModelScope.launch {
+      _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null)
+      val result =
+        syncRepository.verifyOtpChallenge(
+          enteredOtp = enteredOtp,
+          phone = state.phone,
+          email = state.email,
+        )
+      result.fold(
+        onSuccess = { valid ->
+          if (valid) {
+            _loginState.value =
+              _loginState.value.copy(
+                isBusy = false,
+                errorMessage = null,
+                otpCode = "",
+                issuedOtpNotice = null,
+              )
+          } else {
+            _loginState.value =
+              _loginState.value.copy(
+                isBusy = false,
+                errorMessage = "Invalid OTP",
+              )
+          }
+        },
+        onFailure = {
+          _loginState.value =
+            _loginState.value.copy(
+              isBusy = false,
+              errorMessage = "Invalid OTP",
+            )
+        },
+      )
+    }
+  }
+
+  fun openAdminPortal() {
+    remoteControl.setAdminSessionVerified(false)
+    _adminAuthState.value =
+      AdminAuthUiState(
+        inAdminFlow = true,
+        canResetSecret = isBootstrappedOwner(auth?.currentUser),
+        isVerifiedAdminSession = false,
+      )
+  }
+
+  fun closeAdminPortal() {
+    remoteControl.setAdminSessionVerified(false)
+    _adminAuthState.value = AdminAuthUiState(inAdminFlow = false)
+  }
+
+  fun enterResetSecretMode() {
+    val user = auth?.currentUser
+    if (!isBootstrappedOwner(user)) {
+      _adminAuthState.value =
+        _adminAuthState.value.copy(
+          errorMessage = "Sign in with the verified Admin Google account (${FirebaseSyncRepository.BOOTSTRAP_ADMIN_EMAIL}) to change the secret code.",
+        )
+      return
+    }
+    _adminAuthState.value =
+      _adminAuthState.value.copy(
+        isResettingSecret = true,
+        newSecretInput = "",
+        confirmNewSecretInput = "",
+        errorMessage = null,
+      )
+  }
+
+  fun cancelResetSecretMode() {
+    _adminAuthState.value =
+      _adminAuthState.value.copy(
+        isResettingSecret = false,
+        needsInitialSetup = false,
+        newSecretInput = "",
+        confirmNewSecretInput = "",
+        errorMessage = null,
+      )
+  }
+
+  fun onAdminSecretInputChanged(value: String) {
+    _adminAuthState.value = _adminAuthState.value.copy(secretInput = value, errorMessage = null)
+  }
+
+  fun onAdminNewSecretChanged(value: String) {
+    _adminAuthState.value = _adminAuthState.value.copy(newSecretInput = value, errorMessage = null)
+  }
+
+  fun onAdminConfirmSecretChanged(value: String) {
+    _adminAuthState.value = _adminAuthState.value.copy(confirmNewSecretInput = value, errorMessage = null)
+  }
+
+  fun verifyAdminSecretCode() {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _adminAuthState.value = _adminAuthState.value.copy(errorMessage = "Internet connection required.")
+      return
+    }
+    val entered = _adminAuthState.value.secretInput.trim()
+    viewModelScope.launch {
+      _adminAuthState.value = _adminAuthState.value.copy(isBusy = true, errorMessage = null)
+      val result = syncRepository.verifyAdminSecretCode(entered)
+      result.fold(
+        onSuccess = { check ->
+          when (check) {
+            AdminSecretCheckResult.Verified -> {
+              remoteControl.setAdminSessionVerified(true)
+              _adminAuthState.value =
+                AdminAuthUiState(
+                  inAdminFlow = false,
+                  isVerifiedAdminSession = true,
+                )
+            }
+            AdminSecretCheckResult.NeedsInitialSetup -> {
+              remoteControl.setAdminSessionVerified(false)
+              _adminAuthState.value =
+                _adminAuthState.value.copy(
+                  isBusy = false,
+                  needsInitialSetup = true,
+                  newSecretInput = entered,
+                  errorMessage = null,
+                )
+            }
+            is AdminSecretCheckResult.Denied -> {
+              remoteControl.setAdminSessionVerified(false)
+              _adminAuthState.value =
+                _adminAuthState.value.copy(
+                  isBusy = false,
+                  errorMessage = check.reason,
+                )
+            }
+          }
+        },
+        onFailure = { error ->
+          remoteControl.setAdminSessionVerified(false)
+          _adminAuthState.value =
+            _adminAuthState.value.copy(
+              isBusy = false,
+              errorMessage = error.localizedMessage ?: "Failed to verify Admin Secret Code.",
+            )
+        },
+      )
+    }
+  }
+
+  fun saveInitialAdminSecretAndEnter() {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _adminAuthState.value = _adminAuthState.value.copy(errorMessage = "Internet connection required.")
+      return
+    }
+    val newSecret = _adminAuthState.value.newSecretInput.trim()
+    val confirmSecret = _adminAuthState.value.confirmNewSecretInput.trim()
+    if (newSecret.length < 6) {
+      _adminAuthState.value = _adminAuthState.value.copy(errorMessage = "Secret code must be at least 6 characters.")
+      return
+    }
+    if (newSecret != confirmSecret) {
+      _adminAuthState.value = _adminAuthState.value.copy(errorMessage = "Secret codes do not match.")
+      return
+    }
+    viewModelScope.launch {
+      _adminAuthState.value = _adminAuthState.value.copy(isBusy = true, errorMessage = null)
+      syncRepository.saveAdminSecretCode(newSecret).fold(
+        onSuccess = {
+          remoteControl.setAdminSessionVerified(true)
+          _adminAuthState.value =
+            AdminAuthUiState(
+              inAdminFlow = false,
+              isVerifiedAdminSession = true,
+            )
+        },
+        onFailure = { err ->
+          remoteControl.setAdminSessionVerified(false)
+          _adminAuthState.value =
+            _adminAuthState.value.copy(
+              isBusy = false,
+              errorMessage = err.localizedMessage ?: "Could not save Admin Secret Code.",
+            )
+        },
+      )
+    }
+  }
+
+  fun signOutUser(credentialManager: CredentialManager) {
+    settingsRepository.setMasterEnabled(false)
+    AutomationForegroundService.stop(appContext, "Signed out")
+    RouteTrackingForegroundService.stop(appContext)
+    remoteControl.clearSession()
+    _loginState.value = LoginUiState()
+    GoogleAuthHelper.signOut(
+      credentialManager = credentialManager,
+      scope = viewModelScope,
+      beforeFirebaseSignOut = { syncRepository.resetOtpVerificationOnSignOut() },
+      onSignOutComplete = { _currentUser.value = null },
+    )
+  }
+
+  fun logoutAdminDashboard(credentialManager: CredentialManager) {
+    _adminAuthState.value = AdminAuthUiState(inAdminFlow = false, isVerifiedAdminSession = false)
+    remoteControl.clearSession()
+    GoogleAuthHelper.signOut(
+      credentialManager = credentialManager,
+      scope = viewModelScope,
+      beforeFirebaseSignOut = {},
+      onSignOutComplete = { _currentUser.value = null },
+    )
+  }
+
+  fun dismissBroadcastBanner() {
+    _latestUnseenBroadcast.value = null
+  }
+
+  private fun <T> Flow<T>.asUiState(fallbackMessage: String): Flow<UiState<T>> {
+    return this
+      .map<T, UiState<T>> { UiState.Success(it) }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val rootError = firestoreError ?: error
+        emit(UiState.Error(rootError.message ?: fallbackMessage))
+      }
+  }
+
+  companion object {
+    fun factory(context: Context): ViewModelProvider.Factory = viewModelFactory {
+      initializer {
+        val appCtx = context.applicationContext
+        SessionViewModel(
+          appContext = appCtx,
+          connectivityMonitor = ConnectivityMonitor.getInstance(appCtx),
+          syncRepository = FirebaseSyncRepository(appCtx),
+          remoteControl = RemoteControlStateHolder.getInstance(appCtx),
+          settingsRepository = SettingsRepository.getInstance(appCtx),
+        )
+      }
+    }
+  }
+}

@@ -304,20 +304,6 @@ fun MasterPowerSwitchCard(
           )
         }
       }
-
-      Spacer(modifier = Modifier.height(14.dp))
-
-      Text(
-        text =
-          when {
-            !masterEnabled -> "Tap to start auto-accept for selected apps"
-            status == AutomationStatus.TRIP_LOCKED ->
-              "Trip in progress • New rides paused"
-            else -> "Active for selected ride apps"
-          },
-        style = MaterialTheme.typography.bodyMedium,
-        color = TextSecondary,
-      )
     }
   }
 }
@@ -369,7 +355,6 @@ fun ActiveTripLockCard(
           buildString {
             append(lockState.platform?.displayName ?: "Driver App")
             if (lockState.fareInr > 0.0) append(" • ₹${lockState.fareInr.roundToInt()}")
-            append(" in progress. New ride offers are paused until this trip finishes.")
           },
         style = MaterialTheme.typography.bodyMedium,
         color = TextPrimary,
@@ -440,18 +425,12 @@ fun TripCompletionLockToggleRow(
         )
       }
       Spacer(modifier = Modifier.width(10.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = "Pause During Active Trip",
-          style = MaterialTheme.typography.titleMedium,
-          color = TextPrimary,
-        )
-        Text(
-          text = "Resumes automatically once current trip finishes",
-          style = MaterialTheme.typography.bodyMedium,
-          color = TextMuted,
-        )
-      }
+      Text(
+        text = "Pause During Active Trip",
+        style = MaterialTheme.typography.titleMedium,
+        color = TextPrimary,
+        modifier = Modifier.weight(1f),
+      )
       Switch(
         checked = enabled,
         onCheckedChange = onToggle,
@@ -762,7 +741,6 @@ fun CyberSectionHeader(
 @Composable
 fun TodayDistanceTelemetryCard(
   routeState: DailyRouteState,
-  locationGranted: Boolean,
   onToggleTracking: (Boolean) -> Unit,
   onOpenRouteMap: () -> Unit,
   modifier: Modifier = Modifier,
@@ -826,16 +804,6 @@ fun TodayDistanceTelemetryCard(
             ),
           color = TextPrimary,
           modifier = Modifier.testTag("dashboard_total_km_text"),
-        )
-        Text(
-          text =
-            when {
-              !locationGranted -> "Allow Location to track distance"
-              routeState.trackingEnabled -> "Recording • ${routeState.points.size} pts"
-              else -> "Paused"
-            },
-          style = MaterialTheme.typography.labelSmall,
-          color = if (routeState.trackingEnabled) NeonGreen else TextSecondary,
         )
       }
 

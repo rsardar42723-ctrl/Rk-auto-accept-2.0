@@ -24,6 +24,8 @@ object NotificationHelper {
   const val NOTIFICATION_ID_ROUTE_TRACKING = 1002
   private const val NOTIFICATION_ID_RIDE_BASE = 2000
   private const val NOTIFICATION_ID_STATE = 3001
+  private const val NOTIFICATION_ID_BROADCAST_BASE = 4000
+  private const val NOTIFICATION_ID_OTP = 5001
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -143,6 +145,50 @@ object NotificationHelper {
         .build()
 
     safeNotify(context, NOTIFICATION_ID_STATE, notification)
+  }
+
+  fun notifyAdminBroadcast(
+    context: Context,
+    title: String,
+    message: String,
+  ) {
+    if (!canPostNotifications(context)) return
+    ensureChannels(context)
+
+    val notification =
+      NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle("RK Broadcast • $title")
+        .setContentText(message)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+        .setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setContentIntent(mainActivityPendingIntent(context))
+        .build()
+
+    safeNotify(context, NOTIFICATION_ID_BROADCAST_BASE + (System.currentTimeMillis() % 400).toInt(), notification)
+  }
+
+  fun notifyOtpVerificationCode(
+    context: Context,
+    otpCode: String,
+  ) {
+    if (!canPostNotifications(context)) return
+    ensureChannels(context)
+
+    val body = "Your RK Auto Accept 2.0 verification code is: $otpCode"
+    val notification =
+      NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle("Verification Code Ready")
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setContentIntent(mainActivityPendingIntent(context))
+        .build()
+
+    safeNotify(context, NOTIFICATION_ID_OTP, notification)
   }
 
   private fun mainActivityPendingIntent(context: Context): PendingIntent {

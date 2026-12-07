@@ -128,18 +128,12 @@ fun PermissionPopupDialog(
             )
           }
           Spacer(modifier = Modifier.width(10.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "PERMISSIONS REQUIRED",
-              style = MaterialTheme.typography.titleMedium,
-              color = NeonGreen,
-            )
-            Text(
-              text = "Grant access for ride auto-accept",
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextSecondary,
-            )
-          }
+          Text(
+            text = "PERMISSIONS REQUIRED",
+            style = MaterialTheme.typography.titleMedium,
+            color = NeonGreen,
+            modifier = Modifier.weight(1f),
+          )
           IconButton(
             onClick = onDismiss,
             modifier = Modifier.size(48.dp).testTag("popup_close_icon"),
@@ -155,7 +149,6 @@ fun PermissionPopupDialog(
         PopupPermissionRow(
           icon = Icons.Filled.AccessibilityNew,
           title = "Accessibility Service",
-          subtitle = "Installed Apps -> RK Auto Accept 2.0 -> ON",
           granted = permissions.accessibilityEnabled,
           buttonLabel = if (permissions.accessibilityEnabled) "READY" else "ALLOW",
           tag = "popup_btn_accessibility",
@@ -165,7 +158,6 @@ fun PermissionPopupDialog(
         PopupPermissionRow(
           icon = Icons.Filled.Layers,
           title = "Display Over Other Apps",
-          subtitle = "Floating RK icon over driver apps",
           granted = permissions.overlayGranted,
           buttonLabel = if (permissions.overlayGranted) "READY" else "ALLOW",
           tag = "popup_btn_overlay",
@@ -176,7 +168,6 @@ fun PermissionPopupDialog(
         PopupPermissionRow(
           icon = Icons.Filled.NotificationsActive,
           title = "Notifications",
-          subtitle = "Ride accepted & status alerts",
           granted = permissions.notificationGranted,
           buttonLabel = if (permissions.notificationGranted) "READY" else "ALLOW",
           tag = "popup_btn_notifications",
@@ -192,7 +183,6 @@ fun PermissionPopupDialog(
         PopupPermissionRow(
           icon = Icons.Filled.BatteryChargingFull,
           title = "Battery Unrestricted",
-          subtitle = "Keeps background automation alive",
           granted = permissions.batteryOptimizationIgnored,
           buttonLabel = if (permissions.batteryOptimizationIgnored) "READY" else "SET",
           tag = "popup_btn_battery",
@@ -202,7 +192,6 @@ fun PermissionPopupDialog(
         PopupPermissionRow(
           icon = Icons.Filled.MyLocation,
           title = "Location (GPS Route)",
-          subtitle = "Optional • Track daily km & route line",
           granted = permissions.locationGranted,
           buttonLabel = if (permissions.locationGranted) "READY" else "ALLOW",
           tag = "popup_btn_location",
@@ -234,7 +223,6 @@ fun PermissionPopupDialog(
 private fun PopupPermissionRow(
   icon: ImageVector,
   title: String,
-  subtitle: String,
   granted: Boolean,
   buttonLabel: String,
   tag: String,
@@ -258,18 +246,18 @@ private fun PopupPermissionRow(
         modifier = Modifier.size(20.dp),
       )
       Spacer(modifier = Modifier.width(10.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-          Spacer(modifier = Modifier.width(6.dp))
-          Icon(
-            imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
-            contentDescription = if (granted) "Granted" else "Pending",
-            tint = accent,
-            modifier = Modifier.size(14.dp),
-          )
-        }
-        Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+          imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+          contentDescription = if (granted) "Granted" else "Pending",
+          tint = accent,
+          modifier = Modifier.size(14.dp),
+        )
       }
       Spacer(modifier = Modifier.width(8.dp))
       Button(

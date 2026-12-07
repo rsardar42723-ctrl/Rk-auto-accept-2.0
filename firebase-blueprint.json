@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "UserRecord": {
+      "title": "UserRecord",
+      "description": "Registered driver account storing contact details, OTP verification state, remote block state, and activity timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Driver mobile phone number (optional if email is provided)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Driver email address (optional if phone is provided)."
+        },
+        "otpVerified": {
+          "type": "boolean",
+          "description": "Whether the current session passed OTP verification."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "Remote block flag controlled exclusively by admins."
+        },
+        "lastActiveOnline": {
+          "type": "boolean",
+          "description": "Online connectivity state reported during session sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation time written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "phone",
+        "email",
+        "otpVerified",
+        "blocked",
+        "lastActiveOnline",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OtpChallenge": {
+      "title": "OtpChallenge",
+      "description": "Per-user private OTP verification challenge storing hashed verification code and expiration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "codeHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the alphanumeric verification code."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number associated with this OTP challenge."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address associated with this OTP challenge."
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the OTP expires."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation time written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "codeHash",
+        "phone",
+        "email",
+        "expiresAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified administrator credentials metadata storing salted SHA-256 hash of the personal Admin Secret Code.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "description": "Admin Firebase UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified administrator email."
+        },
+        "secretSalt": {
+          "type": "string",
+          "description": "Random hex salt for the Admin Secret Code hash."
+        },
+        "secretHash": {
+          "type": "string",
+          "description": "Salted SHA-256 hex digest of the personal Admin Secret Code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation time written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "adminUid",
+        "email",
+        "secretSalt",
+        "secretHash",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global remote feature flags and maintenance mode configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "autoAcceptEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle enabling or disabling ride auto-accept globally."
+        },
+        "routeTrackingEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle enabling or disabling GPS route tracking globally."
+        },
+        "broadcastsEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle enabling or disabling broadcast announcements."
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "When true, blocks normal user app usage with maintenanceMessage."
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "description": "Notice shown to users while maintenanceMode is active."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin UID who last updated global config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "autoAcceptEnabled",
+        "routeTrackingEnabled",
+        "broadcastsEnabled",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "BroadcastMessage": {
+      "title": "BroadcastMessage",
+      "description": "Announcement or notification published by an admin for all active users.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Announcement headline."
+        },
+        "message": {
+          "type": "string",
+          "description": "Announcement body text."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["INFO", "ALERT", "URGENT"],
+          "description": "Announcement priority tier."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the broadcast is actively visible to users."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Admin UID who authored the broadcast."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation time written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "title",
+        "message",
+        "priority",
+        "active",
+        "senderUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserRecord"
+      },
+      "description": "Private user account documents containing PII (phone, email) and remote block state."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/OtpChallenge"
+      },
+      "description": "Private per-user OTP challenge records."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "Authorized admin accounts and hashed personal Admin Secret Code state."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AppConfig"
+      },
+      "description": "Singleton global app configuration document at app_config/global."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": {
+        "$ref": "#/entities/BroadcastMessage"
+      },
+      "description": "Admin-published announcements and notifications delivered to active users."
+    }
+  }
+}

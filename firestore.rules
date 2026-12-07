@@ -1,0 +1,228 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unspecified paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email == 'rahulking2759@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.phone is string && data.phone.size() <= 24 &&
+             data.email is string && data.email.size() <= 120 &&
+             (data.phone.size() >= 6 || data.email.size() >= 3) &&
+             data.otpVerified is bool &&
+             data.blocked is bool &&
+             data.lastActiveOnline is bool;
+    }
+
+    function isValidOtpChallenge(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.codeHash is string && data.codeHash.size() >= 32 && data.codeHash.size() <= 128 &&
+             data.phone is string && data.phone.size() <= 24 &&
+             data.email is string && data.email.size() <= 120 &&
+             (data.phone.size() >= 6 || data.email.size() >= 3) &&
+             data.expiresAtMs is int && data.expiresAtMs > 0;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.secretSalt is string && data.secretSalt.size() >= 16 && data.secretSalt.size() <= 64 &&
+             data.secretHash is string && data.secretHash.size() >= 64 && data.secretHash.size() <= 128;
+    }
+
+    function isValidAppConfig(data) {
+      return data.autoAcceptEnabled is bool &&
+             data.routeTrackingEnabled is bool &&
+             data.broadcastsEnabled is bool &&
+             data.maintenanceMode is bool &&
+             data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidBroadcast(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.priority in ['INFO', 'ALERT', 'URGENT'] &&
+             data.active is bool &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128;
+    }
+
+    // --- 1. USERS COLLECTION (PII ISOLATED) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().blocked == false &&
+                       incoming().keys().hasAll(['userId', 'phone', 'email', 'otpVerified', 'blocked', 'lastActiveOnline', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'phone', 'email', 'otpVerified', 'blocked', 'lastActiveOnline', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserRecord(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'otpVerified', 'lastActiveOnline', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                          incoming().blocked == existing().blocked &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'otpVerified', 'lastActiveOnline', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Private user OTP verification challenges
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(docId) &&
+                         docId == 'otp_challenge' &&
+                         isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'codeHash', 'phone', 'email', 'expiresAtMs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'codeHash', 'phone', 'email', 'expiresAtMs', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidOtpChallenge(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(docId) &&
+                         docId == 'otp_challenge' &&
+                         isOwner(userId) &&
+                         isValidOtpChallenge(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['codeHash', 'phone', 'email', 'expiresAtMs', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+    }
+
+    // --- 2. ADMINS COLLECTION ---
+    match /admins/{adminUid} {
+      allow get: if isAdmin() && isValidId(adminUid) && isOwner(adminUid);
+      allow list: if false;
+
+      allow create: if isBootstrappedAdmin() &&
+                       isValidId(adminUid) &&
+                       isOwner(adminUid) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'email', 'secretSalt', 'secretHash', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'email', 'secretSalt', 'secretHash', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidAdminRecord(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(adminUid) &&
+                       isOwner(adminUid) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().adminUid == existing().adminUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['secretSalt', 'secretHash', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- 3. GLOBAL APP CONFIG (SINGLETON app_config/global) ---
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+                       configId == 'global' &&
+                       incoming().updatedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['autoAcceptEnabled', 'routeTrackingEnabled', 'broadcastsEnabled', 'maintenanceMode', 'maintenanceMessage', 'updatedBy', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['autoAcceptEnabled', 'routeTrackingEnabled', 'broadcastsEnabled', 'maintenanceMode', 'maintenanceMessage', 'updatedBy', 'updatedAt']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidAppConfig(incoming());
+
+      allow update: if isAdmin() &&
+                       configId == 'global' &&
+                       isValidAppConfig(incoming()) &&
+                       incoming().updatedBy == request.auth.uid &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['autoAcceptEnabled', 'routeTrackingEnabled', 'broadcastsEnabled', 'maintenanceMode', 'maintenanceMessage', 'updatedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- 4. BROADCAST MESSAGES COLLECTION ---
+    match /broadcasts/{broadcastId} {
+      allow get: if isSignedIn() && isValidId(broadcastId) && (existing().active == true || isAdmin());
+      allow list: if (isSignedIn() && resource.data.active == true) || isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(broadcastId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'message', 'priority', 'active', 'senderUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'priority', 'active', 'senderUid', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidBroadcast(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(broadcastId) &&
+                       isValidBroadcast(incoming()) &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority', 'active', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(broadcastId);
+    }
+  }
+}

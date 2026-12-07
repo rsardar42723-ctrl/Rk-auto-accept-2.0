@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.data.RemoteControlStateHolder
 import com.example.data.SettingsRepository
 import com.example.engine.DuplicateOfferGuard
 import com.example.engine.RideFilterEngine
@@ -20,6 +21,7 @@ import com.example.notify.SoundAlertPlayer
 import com.example.platform.PlatformAutomationHandler
 import com.example.platform.PlatformHandlerRegistry
 import com.example.service.AutomationForegroundService
+import com.example.util.ConnectivityMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,13 +37,23 @@ class RideAccessibilityService : AccessibilityService() {
   private val duplicateGuard = DuplicateOfferGuard()
 
   private lateinit var repository: SettingsRepository
+  private lateinit var connectivityMonitor: ConnectivityMonitor
+  private lateinit var remoteControl: RemoteControlStateHolder
 
   override fun onServiceConnected() {
     super.onServiceConnected()
     repository = SettingsRepository.getInstance(applicationContext)
+    connectivityMonitor = ConnectivityMonitor.getInstance(applicationContext)
+    remoteControl = RemoteControlStateHolder.getInstance(applicationContext)
     if (repository.masterEnabled.value) {
       repository.updateStatus(
-        if (repository.isTripLockBlockingOffers()) AutomationStatus.TRIP_LOCKED else AutomationStatus.ACTIVE_MONITORING,
+        when {
+          !connectivityMonitor.isOnlineNow() -> AutomationStatus.ERROR
+          !remoteControl.canRunAutoAcceptNow() -> AutomationStatus.STANDBY
+          repository.isTripLockBlockingOffers() -> AutomationStatus.TRIP_LOCKED
+          else -> AutomationStatus.ACTIVE_MONITORING
+        },
+        if (!connectivityMonitor.isOnlineNow()) "Internet connection required for automation." else null,
       )
     }
   }
@@ -51,7 +63,24 @@ class RideAccessibilityService : AccessibilityService() {
     if (!::repository.isInitialized) {
       repository = SettingsRepository.getInstance(applicationContext)
     }
+    if (!::connectivityMonitor.isInitialized) {
+      connectivityMonitor = ConnectivityMonitor.getInstance(applicationContext)
+    }
+    if (!::remoteControl.isInitialized) {
+      remoteControl = RemoteControlStateHolder.getInstance(applicationContext)
+    }
     if (!repository.masterEnabled.value) return
+
+    if (!connectivityMonitor.isOnlineNow()) {
+      repository.updateStatus(AutomationStatus.ERROR, "Internet connection required. Turn on Mobile Data or Wi-Fi.")
+      return
+    }
+    if (!remoteControl.canRunAutoAcceptNow()) {
+      repository.setMasterEnabled(false)
+      repository.updateStatus(AutomationStatus.STANDBY, "Automation paused by access or remote feature control.")
+      AutomationForegroundService.stop(this, "Paused by remote access or feature control.")
+      return
+    }
 
     val config = repository.filterConfig.value
 
@@ -223,6 +252,10 @@ class RideAccessibilityService : AccessibilityService() {
       val stats = repository.dailyStats.value
 
       if (!repository.masterEnabled.value || repository.isTripLockBlockingOffers()) return
+      if (!connectivityMonitor.isOnlineNow() || !remoteControl.canRunAutoAcceptNow()) {
+        repository.updateStatus(AutomationStatus.ERROR, "Paused: active internet and authorized account required.")
+        return
+      }
 
       repository.updateStatus(AutomationStatus.EVALUATING_OFFER)
       val evaluation = filterEngine.evaluate(offer, config, stats)

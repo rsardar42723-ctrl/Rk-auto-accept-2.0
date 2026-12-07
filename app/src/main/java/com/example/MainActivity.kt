@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,21 +49,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.auth.GoogleAuthHelper
+import com.example.data.RemotePolicySnapshot
+import com.example.model.BroadcastMessage
+import com.example.model.UiState
 import com.example.notify.NotificationHelper
+import com.example.ui.AdminViewModel
 import com.example.ui.AppTab
 import com.example.ui.MainViewModel
+import com.example.ui.SessionViewModel
 import com.example.ui.components.CyberGridBackground
 import com.example.ui.components.PermissionPopupDialog
+import com.example.ui.screens.AdminAuthScreen
+import com.example.ui.screens.AdminDashboardScreen
+import com.example.ui.screens.BlockedUserScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FiltersScreen
+import com.example.ui.screens.MaintenanceScreen
+import com.example.ui.screens.NoInternetScreen
 import com.example.ui.screens.RouteMapScreen
+import com.example.ui.screens.UserLoginScreen
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonGreenDim
 import com.example.ui.theme.ObsidianSurface
@@ -86,7 +102,153 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
+fun RkAutoAcceptApp() {
+  val context = LocalContext.current
+  val sessionViewModel: SessionViewModel =
+    viewModel(factory = remember(context) { SessionViewModel.factory(context) })
+
+  val isOnline by sessionViewModel.isOnline.collectAsStateWithLifecycle()
+  val currentUser by sessionViewModel.currentUser.collectAsStateWithLifecycle()
+  val userProfileUi by sessionViewModel.userProfileState.collectAsStateWithLifecycle()
+  val globalConfigUi by sessionViewModel.globalConfigState.collectAsStateWithLifecycle()
+  val broadcastsUi by sessionViewModel.activeBroadcastsState.collectAsStateWithLifecycle()
+  val loginState by sessionViewModel.loginState.collectAsStateWithLifecycle()
+  val adminAuthState by sessionViewModel.adminAuthState.collectAsStateWithLifecycle()
+  val policySnapshot by sessionViewModel.policySnapshot.collectAsStateWithLifecycle()
+  val adminSessionVerified by sessionViewModel.adminSessionVerified.collectAsStateWithLifecycle()
+
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+  val scope = rememberCoroutineScope()
+
+  LaunchedEffect(isOnline) {
+    if (isOnline && currentUser == null) {
+      GoogleAuthHelper.attemptAutoSignIn(
+        context = context,
+        credentialManager = credentialManager,
+        onAuthSuccess = { sessionViewModel.onGoogleSignInSuccess() },
+        onUnauthenticated = {},
+        scope = scope,
+      )
+    }
+  }
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    CyberGridBackground()
+
+    when {
+      // 1. Mandatory Internet Connection Gate
+      !isOnline -> {
+        NoInternetScreen(
+          onRetry = { sessionViewModel.refreshConnectivity() },
+        )
+      }
+
+      // 2. Separate Dedicated Admin Dashboard (after Admin Secret Code + Auth verified)
+      adminAuthState.isVerifiedAdminSession && adminSessionVerified && currentUser != null -> {
+        val adminUid = currentUser!!.uid
+        key("admin_$adminUid") {
+          val adminViewModel: AdminViewModel =
+            viewModel(
+              key = "admin_$adminUid",
+              factory = remember(context, adminUid) { AdminViewModel.factory(context, adminUid) },
+            )
+          AdminDashboardScreen(
+            viewModel = adminViewModel,
+            adminEmail = currentUser?.email.orEmpty(),
+            onLogoutAdmin = { sessionViewModel.logoutAdminDashboard(credentialManager) },
+          )
+        }
+      }
+
+      // 3. Admin Secret Code Verification Gate (separate from Normal User UI)
+      adminAuthState.inAdminFlow -> {
+        AdminAuthScreen(
+          state = adminAuthState,
+          connectedAdminEmail = currentUser?.email,
+          onGoogleSignInSuccess = { sessionViewModel.onGoogleSignInSuccess() },
+          onGoogleSignInError = { msg -> sessionViewModel.onGoogleSignInError(msg) },
+          onSecretChanged = { sessionViewModel.onAdminSecretInputChanged(it) },
+          onNewSecretChanged = { sessionViewModel.onAdminNewSecretChanged(it) },
+          onConfirmSecretChanged = { sessionViewModel.onAdminConfirmSecretChanged(it) },
+          onVerifySecret = { sessionViewModel.verifyAdminSecretCode() },
+          onSaveInitialSecret = { sessionViewModel.saveInitialAdminSecretAndEnter() },
+          onEnterResetSecret = { sessionViewModel.enterResetSecretMode() },
+          onCancelResetSecret = { sessionViewModel.cancelResetSecretMode() },
+          onBackToLogin = { sessionViewModel.closeAdminPortal() },
+        )
+      }
+
+      // 4. Signed-in user profile loading
+      currentUser != null && userProfileUi is UiState.Loading -> {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator(color = NeonGreen)
+        }
+      }
+
+      // 5. Open Self-Signup / User Login Gate (Phone first, Email second, Alphanumeric OTP)
+      currentUser == null ||
+        (userProfileUi as? UiState.Success)?.data == null ||
+        !((userProfileUi as? UiState.Success)?.data?.otpVerified ?: false) -> {
+        UserLoginScreen(
+          state = loginState,
+          connectedGoogleEmail = currentUser?.email,
+          onPhoneChanged = { sessionViewModel.onPhoneChanged(it) },
+          onEmailChanged = { sessionViewModel.onEmailChanged(it) },
+          onOtpChanged = { sessionViewModel.onOtpChanged(it) },
+          onGoogleSignInSuccess = { sessionViewModel.onGoogleSignInSuccess() },
+          onGoogleSignInError = { msg -> sessionViewModel.onGoogleSignInError(msg) },
+          onSendOtp = { sessionViewModel.sendVerificationOtp() },
+          onVerifyOtp = { sessionViewModel.verifyOtpAndSignIn() },
+          onOpenAdminPortal = { sessionViewModel.openAdminPortal() },
+        )
+      }
+
+      // 6. Remote Block Enforcement
+      ((userProfileUi as? UiState.Success)?.data?.blocked == true) -> {
+        val blockedUser = (userProfileUi as UiState.Success).data!!
+        BlockedUserScreen(
+          phone = blockedUser.phone,
+          email = blockedUser.email,
+          onRetryStatus = { sessionViewModel.refreshConnectivity() },
+          onSignOut = { sessionViewModel.signOutUser(credentialManager) },
+        )
+      }
+
+      // 7. Remote Maintenance Mode Enforcement
+      ((globalConfigUi as? UiState.Success)?.data?.maintenanceMode == true) -> {
+        val maintenanceMsg = (globalConfigUi as? UiState.Success)?.data?.maintenanceMessage.orEmpty()
+        MaintenanceScreen(
+          message = maintenanceMsg,
+          onRetryStatus = { sessionViewModel.refreshConnectivity() },
+          onSignOut = { sessionViewModel.signOutUser(credentialManager) },
+        )
+      }
+
+      // 8. Authenticated, OTP-Verified, Non-Blocked Normal User Experience
+      else -> {
+        val uid = currentUser!!.uid
+        val broadcasts = (broadcastsUi as? UiState.Success<List<BroadcastMessage>>)?.data.orEmpty()
+        key(uid) {
+          val mainViewModel: MainViewModel = viewModel(key = uid)
+          RkNormalUserContent(
+            viewModel = mainViewModel,
+            remotePolicy = policySnapshot,
+            broadcasts = broadcasts,
+            onSignOut = { sessionViewModel.signOutUser(credentialManager) },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun RkNormalUserContent(
+  viewModel: MainViewModel,
+  remotePolicy: RemotePolicySnapshot = RemotePolicySnapshot(sessionAuthorized = true),
+  broadcasts: List<BroadcastMessage> = emptyList(),
+  onSignOut: () -> Unit = {},
+) {
   val masterEnabled by viewModel.masterEnabled.collectAsStateWithLifecycle()
   val automationStatus by viewModel.automationStatus.collectAsStateWithLifecycle()
   val filterConfig by viewModel.filterConfig.collectAsStateWithLifecycle()
@@ -142,9 +304,13 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
 
   val handleToggleRouteTracking: (Boolean) -> Unit = { wantEnabled ->
     if (wantEnabled) {
-      val started = viewModel.setRouteTrackingEnabled(true)
-      if (!started) {
-        requestLocationAndEnableTracking(true)
+      if (!remotePolicy.routeTrackingEnabled) {
+        scope.launch { snackbarHostState.showSnackbar("Route tracking is currently disabled by admin.") }
+      } else {
+        val started = viewModel.setRouteTrackingEnabled(true)
+        if (!started) {
+          requestLocationAndEnableTracking(true)
+        }
       }
     } else {
       pendingEnableTracking = false
@@ -189,8 +355,6 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 640.dp
-
-    CyberGridBackground()
 
     Scaffold(
       containerColor = Color.Transparent,
@@ -265,11 +429,17 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 tripLockState = tripLockState,
                 permissions = permissions,
                 lastError = lastError,
+                remotePolicy = remotePolicy,
+                broadcasts = broadcasts,
                 onToggleMaster = {
                   val turningOn = !masterEnabled
-                  viewModel.setMasterEnabled(turningOn)
-                  if (turningOn && !permissions.allCoreGranted) {
-                    showPermissionPopup = true
+                  if (turningOn && !remotePolicy.autoAcceptEnabled) {
+                    scope.launch { snackbarHostState.showSnackbar("Auto-Accept is disabled by admin settings.") }
+                  } else {
+                    viewModel.setMasterEnabled(turningOn)
+                    if (turningOn && !permissions.allCoreGranted) {
+                      showPermissionPopup = true
+                    }
                   }
                 },
                 onTogglePlatform = { viewModel.togglePlatform(it) },
@@ -279,6 +449,7 @@ fun RkAutoAcceptApp(viewModel: MainViewModel = viewModel()) {
                 onUnlockTripManually = { viewModel.unlockTripManually() },
                 onOpenPermissionPopup = { showPermissionPopup = true },
                 onResetDailyStats = { viewModel.resetDailyStats() },
+                onSignOut = onSignOut,
                 modifier = contentModifier,
               )
 

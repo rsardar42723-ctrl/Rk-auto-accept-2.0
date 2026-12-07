@@ -88,10 +88,7 @@ fun FiltersScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      CyberSectionHeader(
-        title = "RIDE FILTERS",
-        subtitle = "Set minimum fare & distance rules",
-      )
+      CyberSectionHeader(title = "RIDE FILTERS")
     }
 
     item {
@@ -109,35 +106,30 @@ fun FiltersScreen(
             label = "Minimum Fare (₹)",
             value = minFareText,
             onValueChange = { minFareText = it },
-            supportingText = "Default: ₹50",
             tag = "input_min_fare",
           )
           FilterNumericField(
             label = "Maximum Pickup Distance (km)",
             value = maxPickupText,
             onValueChange = { maxPickupText = it },
-            supportingText = "Default: 5 km",
             tag = "input_max_pickup",
           )
           FilterNumericField(
             label = "Minimum Earning per km (₹/km)",
             value = minPerKmText,
             onValueChange = { minPerKmText = it },
-            supportingText = "Default: ₹10/km",
             tag = "input_min_per_km",
           )
           FilterNumericField(
             label = "Maximum Trip Distance (km)",
             value = maxTripText,
             onValueChange = { maxTripText = it },
-            supportingText = "Default: 30 km",
             tag = "input_max_trip",
           )
           FilterNumericField(
             label = "Daily Earning Target (₹)",
             value = dailyTargetText,
             onValueChange = { dailyTargetText = it },
-            supportingText = "Default: ₹1000",
             tag = "input_daily_target",
           )
         }
@@ -185,29 +177,18 @@ fun FiltersScreen(
               ),
             modifier = Modifier.testTag("accept_delay_slider"),
           )
-          Text(
-            text = "Brief pause before tapping accept on matching rides.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextMuted,
-          )
 
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Sound Alert",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-              )
-              Text(
-                text = "Play sound when a matching ride arrives",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-              )
-            }
+            Text(
+              text = "Sound Alert",
+              style = MaterialTheme.typography.titleMedium,
+              color = TextPrimary,
+              modifier = Modifier.weight(1f),
+            )
             Switch(
               checked = soundEnabled,
               onCheckedChange = { soundEnabled = it },
@@ -225,18 +206,12 @@ fun FiltersScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Auto-Stop at Daily Goal",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-              )
-              Text(
-                text = "Turn off automatically once daily target is reached",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-              )
-            }
+            Text(
+              text = "Auto-Stop at Daily Goal",
+              style = MaterialTheme.typography.titleMedium,
+              color = TextPrimary,
+              modifier = Modifier.weight(1f),
+            )
             Switch(
               checked = stopOnTarget,
               onCheckedChange = { stopOnTarget = it },
@@ -323,7 +298,6 @@ private fun FilterNumericField(
   label: String,
   value: String,
   onValueChange: (String) -> Unit,
-  supportingText: String,
   tag: String,
 ) {
   OutlinedTextField(
@@ -334,7 +308,6 @@ private fun FilterNumericField(
       }
     },
     label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-    supportingText = { Text(supportingText, style = MaterialTheme.typography.labelSmall, color = TextMuted) },
     singleLine = true,
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     colors =

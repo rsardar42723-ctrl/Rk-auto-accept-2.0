@@ -20,15 +20,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -37,8 +45,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.RemotePolicySnapshot
 import com.example.model.ActiveTripLockState
 import com.example.model.AutomationStatus
+import com.example.model.BroadcastMessage
 import com.example.model.DailyRouteState
 import com.example.model.DailyStats
 import com.example.model.PlatformType
@@ -52,9 +62,12 @@ import com.example.ui.components.TodayDistanceTelemetryCard
 import com.example.ui.components.TripCompletionLockToggleRow
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonGreen
+import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianCardElevated
 import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.TerminalDivider
 import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.PermissionStatusSnapshot
 
@@ -68,6 +81,8 @@ fun DashboardScreen(
   tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
   lastError: String?,
+  remotePolicy: RemotePolicySnapshot = RemotePolicySnapshot(sessionAuthorized = true),
+  broadcasts: List<BroadcastMessage> = emptyList(),
   onToggleMaster: () -> Unit,
   onTogglePlatform: (PlatformType) -> Unit,
   onToggleTripCompletionLock: (Boolean) -> Unit,
@@ -76,8 +91,59 @@ fun DashboardScreen(
   onUnlockTripManually: () -> Unit,
   onOpenPermissionPopup: () -> Unit,
   onResetDailyStats: () -> Unit,
+  onSignOut: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  var showBroadcastDialog by remember { mutableStateOf(false) }
+
+  if (showBroadcastDialog) {
+    AlertDialog(
+      onDismissRequest = { showBroadcastDialog = false },
+      containerColor = ObsidianCard,
+      title = {
+        Text(
+          text = "ADMIN ANNOUNCEMENTS",
+          style = MaterialTheme.typography.titleMedium,
+          color = CyberCyan,
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (broadcasts.isEmpty()) {
+            Text(
+              text = "No active announcements right now.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextMuted,
+            )
+          } else {
+            broadcasts.take(6).forEach { msg ->
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ObsidianCardElevated,
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Text(
+                    text = "${msg.priorityEnum().name} • ${msg.title}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CyberCyan,
+                  )
+                  Text(text = msg.message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showBroadcastDialog = false }) {
+          Text("CLOSE", color = NeonGreen)
+        }
+      },
+    )
+  }
+
   LazyColumn(
     modifier = modifier.fillMaxSize().testTag("dashboard_list"),
     contentPadding = PaddingValues(16.dp),
@@ -89,58 +155,123 @@ fun DashboardScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "RK AUTO ACCEPT 2.0",
-            style =
-              MaterialTheme.typography.displaySmall.copy(
-                brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
-                shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
-              ),
-            modifier = Modifier.testTag("brand_title"),
-          )
-          Text(
-            text = "PORTER • RAPIDO • YATRI SATHI",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-          )
-        }
+        Text(
+          text = "RK AUTO ACCEPT 2.0",
+          style =
+            MaterialTheme.typography.displaySmall.copy(
+              brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
+              shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
+            ),
+          modifier = Modifier.weight(1f).testTag("brand_title"),
+        )
 
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier.testTag("version_badge"),
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Box(
-            modifier =
-              Modifier.matchParentSize()
-                .blur(8.dp)
-                .background(
-                  brush =
-                    Brush.horizontalGradient(
-                      colors =
-                        listOf(
-                          CyberCyan.copy(alpha = 0.42f),
-                          NeonGreen.copy(alpha = 0.34f),
-                        ),
-                    ),
-                  shape = RoundedCornerShape(10.dp),
-                ),
-          )
-          Surface(
-            shape = RoundedCornerShape(9.dp),
-            color = ObsidianCardElevated.copy(alpha = 0.44f),
-            border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.38f)),
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.testTag("version_badge"),
           ) {
-            Text(
-              text = "v2.0",
-              style =
-                MaterialTheme.typography.labelMedium.copy(
-                  shadow = Shadow(color = CyberCyan.copy(alpha = 0.8f), blurRadius = 22f),
-                ),
-              color = CyberCyan.copy(alpha = 0.90f),
-              modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+            Box(
+              modifier =
+                Modifier.matchParentSize()
+                  .blur(8.dp)
+                  .background(
+                    brush =
+                      Brush.horizontalGradient(
+                        colors =
+                          listOf(
+                            CyberCyan.copy(alpha = 0.42f),
+                            NeonGreen.copy(alpha = 0.34f),
+                          ),
+                      ),
+                    shape = RoundedCornerShape(10.dp),
+                  ),
+            )
+            Surface(
+              shape = RoundedCornerShape(9.dp),
+              color = ObsidianCardElevated.copy(alpha = 0.44f),
+              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.38f)),
+            ) {
+              Text(
+                text = "v2.0",
+                style =
+                  MaterialTheme.typography.labelMedium.copy(
+                    shadow = Shadow(color = CyberCyan.copy(alpha = 0.8f), blurRadius = 22f),
+                  ),
+                color = CyberCyan.copy(alpha = 0.90f),
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onSignOut,
+            modifier = Modifier.size(48.dp).testTag("btn_user_sign_out"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Logout,
+              contentDescription = "Sign out",
+              tint = TextSecondary,
             )
           }
+        }
+      }
+    }
+
+    if (remotePolicy.broadcastsEnabled && broadcasts.isNotEmpty()) {
+      item {
+        val latest = broadcasts.first()
+        Surface(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { showBroadcastDialog = true }
+              .testTag("user_broadcast_banner"),
+          shape = RoundedCornerShape(14.dp),
+          color = CyberCyan.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Campaign,
+              contentDescription = "Admin announcement",
+              tint = CyberCyan,
+              modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${latest.priorityEnum().name}: ${latest.title}",
+                style = MaterialTheme.typography.titleSmall,
+                color = CyberCyan,
+              )
+              Text(
+                text = latest.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (!remotePolicy.autoAcceptEnabled) {
+      item {
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("remote_auto_accept_disabled_banner"),
+          shape = RoundedCornerShape(12.dp),
+          color = SignalAmber.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.5f)),
+        ) {
+          Text(
+            text = "Auto-Accept is currently paused by remote administrator settings.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SignalAmber,
+            modifier = Modifier.padding(12.dp),
+          )
         }
       }
     }
@@ -169,18 +300,12 @@ fun DashboardScreen(
               modifier = Modifier.size(22.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = lastError ?: "Permissions Incomplete (${missingSummary(permissions)})",
-                style = MaterialTheme.typography.titleSmall,
-                color = SignalAmber,
-              )
-              Text(
-                text = "Tap to open permission popup",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-              )
-            }
+            Text(
+              text = lastError ?: "Permissions Incomplete (${missingSummary(permissions)})",
+              style = MaterialTheme.typography.titleSmall,
+              color = SignalAmber,
+              modifier = Modifier.weight(1f),
+            )
             Icon(
               imageVector = Icons.Filled.Shield,
               contentDescription = "Open permission popup",
@@ -220,15 +345,9 @@ fun DashboardScreen(
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.End,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text =
-              "Filters: Min ₹${filterConfig.minFareInr.toInt()} • ≤${filterConfig.maxPickupDistanceKm}km pickup • ≥₹${filterConfig.minEarningPerKmInr.toInt()}/km",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-          )
           TextButton(
             onClick = onResetDailyStats,
             modifier = Modifier.testTag("reset_stats_button"),
@@ -242,17 +361,13 @@ fun DashboardScreen(
     item {
       TodayDistanceTelemetryCard(
         routeState = routeState,
-        locationGranted = permissions.locationGranted,
         onToggleTracking = onToggleRouteTracking,
         onOpenRouteMap = onOpenRouteMap,
       )
     }
 
     item {
-      CyberSectionHeader(
-        title = "RIDE APPS",
-        subtitle = "${filterConfig.enabledPlatforms.size} active",
-      )
+      CyberSectionHeader(title = "RIDE APPS")
     }
 
     items(PlatformType.entries, key = { it.name }) { platform ->
