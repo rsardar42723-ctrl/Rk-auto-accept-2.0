@@ -1,5 +1,6 @@
 package com.example.auth
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -36,7 +37,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ObsidianCardElevated
 import com.example.ui.theme.TextPrimary
@@ -64,6 +64,16 @@ object GoogleAuthHelper {
     return null
   }
 
+  @SuppressLint("DiscouragedApi")
+  private fun resolveDefaultWebClientId(context: Context): String {
+    return try {
+      val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+      if (resId == 0) "" else context.getString(resId).trim()
+    } catch (_: Exception) {
+      ""
+    }
+  }
+
   fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -76,12 +86,7 @@ object GoogleAuthHelper {
       onAuthSuccess()
       return
     }
-    val clientId =
-      try {
-        context.getString(R.string.default_web_client_id).trim()
-      } catch (_: Exception) {
-        ""
-      }
+    val clientId = resolveDefaultWebClientId(context)
     if (clientId.isEmpty()) {
       onUnauthenticated()
       return
@@ -120,12 +125,7 @@ object GoogleAuthHelper {
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
   ) {
-    val clientId =
-      try {
-        context.getString(R.string.default_web_client_id).trim()
-      } catch (_: Exception) {
-        ""
-      }
+    val clientId = resolveDefaultWebClientId(context)
     if (clientId.isEmpty()) {
       onAuthError("Google Sign-In configuration missing: google-services.json not found")
       return
