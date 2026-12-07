@@ -87,6 +87,17 @@ service cloud.firestore {
              data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128;
     }
 
+    function isValidFeedbackRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userPhone is string && data.userPhone.size() <= 24 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.category in ['FEEDBACK', 'BUG', 'SUPPORT'] &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.status in ['OPEN', 'REVIEWED', 'RESOLVED'] &&
+             data.adminReply is string && data.adminReply.size() <= 1000;
+    }
+
     // --- 1. USERS COLLECTION (PII ISOLATED) ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -116,7 +127,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'otpVerified', 'lastActiveOnline', 'updatedAt']))
                        );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // Private user OTP verification challenges
       match /private/{docId} {
@@ -223,6 +234,33 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority', 'active', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(broadcastId);
+    }
+
+    // --- 5. USER FEEDBACK & SUPPORT TICKETS ---
+    match /feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(feedbackId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().adminReply == '' &&
+                       incoming().keys().hasAll(['userId', 'userPhone', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userPhone', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidFeedbackRecord(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(feedbackId) &&
+                       isValidFeedbackRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       (!('createdAt' in existing()) || (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt)) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+
+      allow delete: if isValidId(feedbackId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
     }
   }
 }

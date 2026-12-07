@@ -154,10 +154,10 @@ test("Users can self-register, manage own OTP challenge, and update own contact/
     })
   );
 
-  // Cross-user PII read and list denied
+  // Cross-user PII read and list denied; cross-user delete denied
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").get());
-  await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
 
   // Phone-only user self-registration succeeds (email empty)
   await assertSucceeds(
@@ -335,4 +335,92 @@ test("Verified admin can block/unblock users, update global app_config, publish 
       updatedAt: tsFuture(),
     })
   );
+});
+
+test("Users can submit and read own feedback tickets while admins can list, reply, and resolve; cross-user feedback access is denied", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  const nowPast = tsPast();
+
+  // Owner submits valid feedback ticket
+  await assertSucceeds(
+    aliceDb.collection("feedback").doc("fb_1").set({
+      userId: ALICE_UID,
+      userPhone: "9876543210",
+      userEmail: "alice@example.com",
+      category: "FEEDBACK",
+      subject: "Faster Porter detection",
+      message: "Great app, please add dark route filter.",
+      status: "OPEN",
+      adminReply: "",
+      createdAt: nowPast,
+      updatedAt: nowPast,
+    })
+  );
+
+  // User cannot spoof status RESOLVED or forge adminReply on create
+  await assertFails(
+    aliceDb.collection("feedback").doc("fb_spoof").set({
+      userId: ALICE_UID,
+      userPhone: "9876543210",
+      userEmail: "alice@example.com",
+      category: "BUG",
+      subject: "Spoofed",
+      message: "Should fail",
+      status: "RESOLVED",
+      adminReply: "Done",
+      createdAt: nowPast,
+      updatedAt: nowPast,
+    })
+  );
+
+  // Scoped user query succeeds; unfiltered list and cross-user reads fail
+  await assertSucceeds(aliceDb.collection("feedback").where("userId", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("feedback").get());
+  await assertFails(bobDb.collection("feedback").doc("fb_1").get());
+  await assertFails(bobDb.collection("feedback").doc("fb_1").delete());
+
+  // User cannot reply to own feedback
+  await assertFails(
+    aliceDb.collection("feedback").doc("fb_1").update({
+      status: "RESOLVED",
+      adminReply: "Self approved",
+      updatedAt: tsPast(),
+    })
+  );
+
+  // Admin can list all feedback and reply/resolve
+  await assertSucceeds(adminDb.collection("feedback").get());
+  await assertSucceeds(
+    adminDb.collection("feedback").doc("fb_1").update({
+      status: "RESOLVED",
+      adminReply: "Added in upcoming update.",
+      updatedAt: tsPast(),
+    })
+  );
+
+  // Owner can delete own account profile when requesting account deletion
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      email: "alice@example.com",
+      otpVerified: true,
+      blocked: false,
+      lastActiveOnline: true,
+      createdAt: nowPast,
+      updatedAt: nowPast,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });

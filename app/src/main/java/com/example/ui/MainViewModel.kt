@@ -25,6 +25,7 @@ enum class AppTab(val label: String) {
   DASHBOARD("Dashboard"),
   ROUTE_MAP("Map"),
   FILTERS("Filters"),
+  ACCOUNT("Account"),
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -155,6 +156,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveFilterConfig(config: RideFilterConfig) {
     repository.saveFilterConfig(config)
+  }
+
+  fun setSoundAlertEnabled(enabled: Boolean) {
+    repository.saveFilterConfig(repository.filterConfig.value.copy(soundAlertEnabled = enabled))
+  }
+
+  fun setStopOnDailyTarget(enabled: Boolean) {
+    repository.saveFilterConfig(repository.filterConfig.value.copy(stopOnDailyTarget = enabled))
   }
 
   fun resetDailyStats() {

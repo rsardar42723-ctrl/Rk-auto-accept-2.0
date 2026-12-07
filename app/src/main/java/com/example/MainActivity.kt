@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +62,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.GoogleAuthHelper
 import com.example.data.RemotePolicySnapshot
 import com.example.model.BroadcastMessage
+import com.example.model.FeedbackCategory
+import com.example.model.FeedbackRecord
 import com.example.model.UiState
+import com.example.model.UserRecord
 import com.example.notify.NotificationHelper
 import com.example.ui.AdminViewModel
 import com.example.ui.AppTab
@@ -69,6 +73,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.SessionViewModel
 import com.example.ui.components.CyberGridBackground
 import com.example.ui.components.PermissionPopupDialog
+import com.example.ui.screens.AccountSettingsScreen
 import com.example.ui.screens.AdminAuthScreen
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.BlockedUserScreen
@@ -112,6 +117,9 @@ fun RkAutoAcceptApp() {
   val userProfileUi by sessionViewModel.userProfileState.collectAsStateWithLifecycle()
   val globalConfigUi by sessionViewModel.globalConfigState.collectAsStateWithLifecycle()
   val broadcastsUi by sessionViewModel.activeBroadcastsState.collectAsStateWithLifecycle()
+  val myFeedbackUi by sessionViewModel.myFeedbackState.collectAsStateWithLifecycle()
+  val accountFeedbackMessage by sessionViewModel.accountFeedbackMessage.collectAsStateWithLifecycle()
+  val isAccountBusy by sessionViewModel.isAccountBusy.collectAsStateWithLifecycle()
   val loginState by sessionViewModel.loginState.collectAsStateWithLifecycle()
   val adminAuthState by sessionViewModel.adminAuthState.collectAsStateWithLifecycle()
   val policySnapshot by sessionViewModel.policySnapshot.collectAsStateWithLifecycle()
@@ -234,12 +242,25 @@ fun RkAutoAcceptApp() {
       else -> {
         val uid = currentUser!!.uid
         val broadcasts = (broadcastsUi as? UiState.Success<List<BroadcastMessage>>)?.data.orEmpty()
+        val userProfile = (userProfileUi as? UiState.Success<UserRecord?>)?.data
         key(uid) {
           val mainViewModel: MainViewModel = viewModel(key = uid)
           RkNormalUserContent(
             viewModel = mainViewModel,
             remotePolicy = policySnapshot,
             broadcasts = broadcasts,
+            userProfile = userProfile,
+            googleEmail = currentUser?.email.orEmpty(),
+            myFeedbackState = myFeedbackUi,
+            accountFeedbackMessage = accountFeedbackMessage,
+            isAccountBusy = isAccountBusy,
+            onUpdateContact = { phone, email -> sessionViewModel.updateAccountContact(phone, email) },
+            onSubmitFeedback = { cat, sub, msg, onDone ->
+              sessionViewModel.submitUserFeedback(cat, sub, msg, onDone)
+            },
+            onDeleteFeedback = { id -> sessionViewModel.deleteOwnFeedback(id) },
+            onClearAccountFeedback = { sessionViewModel.clearAccountFeedbackMessage() },
+            onDeleteAccount = { sessionViewModel.deleteOwnAccount(credentialManager) },
             onSignOut = { sessionViewModel.signOutUser(credentialManager) },
           )
         }
@@ -253,6 +274,16 @@ fun RkNormalUserContent(
   viewModel: MainViewModel,
   remotePolicy: RemotePolicySnapshot = RemotePolicySnapshot(sessionAuthorized = true),
   broadcasts: List<BroadcastMessage> = emptyList(),
+  userProfile: UserRecord? = null,
+  googleEmail: String = "",
+  myFeedbackState: UiState<List<FeedbackRecord>> = UiState.Success(emptyList()),
+  accountFeedbackMessage: String? = null,
+  isAccountBusy: Boolean = false,
+  onUpdateContact: (String, String) -> Unit = { _, _ -> },
+  onSubmitFeedback: (FeedbackCategory, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+  onDeleteFeedback: (String) -> Unit = {},
+  onClearAccountFeedback: () -> Unit = {},
+  onDeleteAccount: () -> Unit = {},
   onSignOut: () -> Unit = {},
 ) {
   val masterEnabled by viewModel.masterEnabled.collectAsStateWithLifecycle()
@@ -338,6 +369,12 @@ fun RkNormalUserContent(
     }
   }
 
+  LaunchedEffect(accountFeedbackMessage) {
+    val msg = accountFeedbackMessage ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(msg)
+    onClearAccountFeedback()
+  }
+
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
@@ -356,6 +393,7 @@ fun RkNormalUserContent(
       AppTab.DASHBOARD -> Icons.Filled.Dashboard
       AppTab.ROUTE_MAP -> Icons.Filled.Route
       AppTab.FILTERS -> Icons.Filled.Tune
+      AppTab.ACCOUNT -> Icons.Filled.ManageAccounts
     }
   }
 
@@ -478,6 +516,32 @@ fun RkNormalUserContent(
                 currentConfig = filterConfig,
                 onSaveConfig = { viewModel.saveFilterConfig(it) },
                 onShowFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                onNavigateBack = { currentTab = AppTab.DASHBOARD },
+                modifier = contentModifier,
+              )
+
+            AppTab.ACCOUNT ->
+              AccountSettingsScreen(
+                userProfile = userProfile,
+                googleEmail = googleEmail,
+                dailyStats = dailyStats,
+                routeState = routeState,
+                filterConfig = filterConfig,
+                permissions = permissions,
+                broadcasts = broadcasts,
+                myFeedbackState = myFeedbackState,
+                isAccountBusy = isAccountBusy,
+                onUpdateContact = onUpdateContact,
+                onToggleSoundAlert = { viewModel.setSoundAlertEnabled(it) },
+                onToggleTripCompletionLock = { viewModel.setTripCompletionLockEnabled(it) },
+                onToggleStopOnDailyTarget = { viewModel.setStopOnDailyTarget(it) },
+                onToggleRouteTracking = handleToggleRouteTracking,
+                onOpenPermissionPopup = { showPermissionPopup = true },
+                onResetDailyStats = { viewModel.resetDailyStats() },
+                onSubmitFeedback = onSubmitFeedback,
+                onDeleteFeedback = onDeleteFeedback,
+                onSignOut = onSignOut,
+                onDeleteAccount = onDeleteAccount,
                 onNavigateBack = { currentTab = AppTab.DASHBOARD },
                 modifier = contentModifier,
               )

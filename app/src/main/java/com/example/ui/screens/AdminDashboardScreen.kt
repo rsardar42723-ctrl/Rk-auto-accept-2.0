@@ -21,16 +21,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,6 +42,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +80,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AppConfig
 import com.example.model.BroadcastMessage
 import com.example.model.BroadcastPriority
+import com.example.model.FeedbackRecord
+import com.example.model.FeedbackStatus
 import com.example.model.UiState
 import com.example.model.UserRecord
 import com.example.ui.AdminViewModel
@@ -98,6 +106,7 @@ private enum class AdminTab(val label: String) {
   USERS("Users"),
   CONTROLS("Controls"),
   BROADCASTS("Broadcasts"),
+  FEEDBACK("Feedback"),
 }
 
 @Composable
@@ -112,6 +121,7 @@ fun AdminDashboardScreen(
   val usersUi by viewModel.usersState.collectAsStateWithLifecycle()
   val broadcastsUi by viewModel.broadcastsState.collectAsStateWithLifecycle()
   val configUi by viewModel.globalConfigState.collectAsStateWithLifecycle()
+  val feedbackUi by viewModel.feedbackState.collectAsStateWithLifecycle()
   val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
   val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
 
@@ -187,6 +197,7 @@ fun AdminDashboardScreen(
               AdminTab.USERS -> Icons.Filled.People
               AdminTab.CONTROLS -> Icons.Filled.Tune
               AdminTab.BROADCASTS -> Icons.Filled.Campaign
+              AdminTab.FEEDBACK -> Icons.Filled.SupportAgent
             }
           NavigationBarItem(
             selected = currentTab == tab,
@@ -217,6 +228,8 @@ fun AdminDashboardScreen(
           AdminUsersTab(
             usersUi = usersUi,
             onToggleBlocked = { viewModel.toggleUserBlocked(it) },
+            onResetOtp = { viewModel.resetUserOtp(it) },
+            onDeleteUser = { viewModel.deleteUser(it) },
             modifier = contentModifier,
           )
 
@@ -240,6 +253,17 @@ fun AdminDashboardScreen(
             onDelete = { viewModel.deleteBroadcast(it) },
             modifier = contentModifier,
           )
+
+        AdminTab.FEEDBACK ->
+          AdminFeedbackTab(
+            feedbackUi = feedbackUi,
+            isMutating = isMutating,
+            onReply = { feedbackId, status, reply ->
+              viewModel.replyToFeedback(feedbackId, status, reply)
+            },
+            onDelete = { viewModel.deleteFeedback(it) },
+            modifier = contentModifier,
+          )
       }
     }
   }
@@ -249,9 +273,45 @@ fun AdminDashboardScreen(
 private fun AdminUsersTab(
   usersUi: UiState<List<UserRecord>>,
   onToggleBlocked: (UserRecord) -> Unit,
+  onResetOtp: (UserRecord) -> Unit,
+  onDeleteUser: (UserRecord) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var searchQuery by rememberSaveable { mutableStateOf("") }
+  var userPendingDelete by remember { mutableStateOf<UserRecord?>(null) }
+
+  userPendingDelete?.let { target ->
+    val label = target.phone.ifBlank { target.email }.ifBlank { target.userId }
+    AlertDialog(
+      onDismissRequest = { userPendingDelete = null },
+      containerColor = ObsidianCard,
+      title = { Text("REMOVE USER", style = MaterialTheme.typography.titleMedium, color = AlertCrimson) },
+      text = {
+        Text(
+          text = "Remove cloud profile for $label?",
+          style = MaterialTheme.typography.bodyMedium,
+          color = TextPrimary,
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteUser(target)
+            userPendingDelete = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson, contentColor = Color.White),
+          modifier = Modifier.testTag("confirm_delete_user_button"),
+        ) {
+          Text("REMOVE")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { userPendingDelete = null }) {
+          Text("CANCEL", color = TextSecondary)
+        }
+      },
+    )
+  }
 
   LazyColumn(
     modifier = modifier.testTag("admin_users_list"),
@@ -333,57 +393,92 @@ private fun AdminUsersTab(
                   if (user.blocked) AlertCrimson.copy(alpha = 0.6f) else TerminalDivider,
                 ),
             ) {
-              Row(
+              Column(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      imageVector = if (user.blocked) Icons.Filled.Block else Icons.Filled.CheckCircle,
-                      contentDescription = null,
-                      tint = if (user.blocked) AlertCrimson else NeonGreen,
-                      modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val primaryContact = user.phone.ifBlank { user.email }.ifBlank { user.userId }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(
+                        imageVector = if (user.blocked) Icons.Filled.Block else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = if (user.blocked) AlertCrimson else NeonGreen,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(modifier = Modifier.width(6.dp))
+                      val primaryContact = user.phone.ifBlank { user.email }.ifBlank { user.userId }
+                      Text(
+                        text = primaryContact,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                      )
+                    }
+                    if (user.phone.isNotBlank() && user.email.isNotBlank()) {
+                      Text(
+                        text = user.email,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                      )
+                    }
                     Text(
-                      text = primaryContact,
-                      style = MaterialTheme.typography.titleMedium,
-                      color = TextPrimary,
+                      text =
+                        "${if (user.otpVerified) "OTP Verified" else "OTP Pending"} • ${if (user.blocked) "BLOCKED" else "ACTIVE"} • UID ${user.userId.take(8)}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (user.blocked) AlertCrimson else NeonGreen,
                     )
                   }
-                  if (user.phone.isNotBlank() && user.email.isNotBlank()) {
+
+                  Spacer(modifier = Modifier.width(8.dp))
+
+                  Button(
+                    onClick = { onToggleBlocked(user) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = if (user.blocked) NeonGreen else AlertCrimson,
+                        contentColor = if (user.blocked) ObsidianVoid else Color.White,
+                      ),
+                    modifier = Modifier.height(48.dp).testTag("btn_toggle_block_${user.userId}"),
+                  ) {
                     Text(
-                      text = user.email,
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = TextSecondary,
+                      text = if (user.blocked) "UNBLOCK" else "BLOCK",
+                      style = MaterialTheme.typography.labelMedium,
                     )
                   }
-                  Text(
-                    text =
-                      "${if (user.otpVerified) "OTP Verified" else "OTP Pending"} • ${if (user.blocked) "BLOCKED" else "ACTIVE"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (user.blocked) AlertCrimson else NeonGreen,
-                  )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                HorizontalDivider(color = TerminalDivider)
 
-                Button(
-                  onClick = { onToggleBlocked(user) },
-                  shape = RoundedCornerShape(10.dp),
-                  colors =
-                    ButtonDefaults.buttonColors(
-                      containerColor = if (user.blocked) NeonGreen else AlertCrimson,
-                      contentColor = if (user.blocked) ObsidianVoid else Color.White,
-                    ),
-                  modifier = Modifier.height(48.dp).testTag("btn_toggle_block_${user.userId}"),
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Text(
-                    text = if (user.blocked) "UNBLOCK" else "BLOCK",
-                    style = MaterialTheme.typography.labelMedium,
-                  )
+                  OutlinedButton(
+                    onClick = { onResetOtp(user) },
+                    enabled = user.otpVerified,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f)),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_reset_otp_${user.userId}"),
+                  ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("RESET OTP", style = MaterialTheme.typography.labelSmall, color = CyberCyan)
+                  }
+
+                  OutlinedButton(
+                    onClick = { userPendingDelete = user },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, AlertCrimson.copy(alpha = 0.5f)),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_delete_user_${user.userId}"),
+                  ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, tint = AlertCrimson, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("REMOVE", style = MaterialTheme.typography.labelSmall, color = AlertCrimson)
+                  }
                 }
               }
             }
@@ -691,6 +786,256 @@ private fun AdminBroadcastsTab(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (item.active) SignalAmber else NeonGreen,
                   )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AdminFeedbackTab(
+  feedbackUi: UiState<List<FeedbackRecord>>,
+  isMutating: Boolean,
+  onReply: (String, FeedbackStatus, String) -> Unit,
+  onDelete: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var statusFilter by rememberSaveable { mutableStateOf<FeedbackStatus?>(null) }
+  var editingTicket by remember { mutableStateOf<FeedbackRecord?>(null) }
+  var replyText by remember { mutableStateOf("") }
+  var selectedStatus by remember { mutableStateOf(FeedbackStatus.REVIEWED) }
+
+  editingTicket?.let { ticket ->
+    AlertDialog(
+      onDismissRequest = { editingTicket = null },
+      containerColor = ObsidianCard,
+      title = {
+        Text(
+          text = ticket.subject,
+          style = MaterialTheme.typography.titleMedium,
+          color = CyberCyan,
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = ticket.message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FeedbackStatus.entries.forEach { st ->
+              FilterChip(
+                selected = selectedStatus == st,
+                onClick = { selectedStatus = st },
+                label = { Text(st.label, style = MaterialTheme.typography.labelSmall) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NeonGreenDim,
+                    selectedLabelColor = NeonGreen,
+                  ),
+              )
+            }
+          }
+          OutlinedTextField(
+            value = replyText,
+            onValueChange = { replyText = it },
+            label = { Text("Admin Reply", style = MaterialTheme.typography.labelMedium) },
+            minLines = 2,
+            maxLines = 4,
+            colors = adminInputColors(),
+            modifier = Modifier.fillMaxWidth().testTag("admin_feedback_reply_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onReply(ticket.id, selectedStatus, replyText)
+            editingTicket = null
+          },
+          enabled = !isMutating,
+          colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = ObsidianVoid),
+          modifier = Modifier.testTag("btn_save_feedback_reply"),
+        ) {
+          Text("SAVE REPLY")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { editingTicket = null }) {
+          Text("CANCEL", color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  LazyColumn(
+    modifier = modifier.testTag("admin_feedback_tab"),
+    contentPadding = PaddingValues(16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    item {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+          selected = statusFilter == null,
+          onClick = { statusFilter = null },
+          label = { Text("All", style = MaterialTheme.typography.labelSmall) },
+          colors =
+            FilterChipDefaults.filterChipColors(
+              selectedContainerColor = CyberCyan.copy(alpha = 0.2f),
+              selectedLabelColor = CyberCyan,
+            ),
+        )
+        FeedbackStatus.entries.forEach { st ->
+          FilterChip(
+            selected = statusFilter == st,
+            onClick = { statusFilter = st },
+            label = { Text(st.label, style = MaterialTheme.typography.labelSmall) },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = CyberCyan.copy(alpha = 0.2f),
+                selectedLabelColor = CyberCyan,
+              ),
+          )
+        }
+      }
+    }
+
+    when (feedbackUi) {
+      UiState.Loading -> {
+        item {
+          Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = CyberCyan)
+          }
+        }
+      }
+      is UiState.Error -> {
+        item { AdminErrorCard(feedbackUi.message) }
+      }
+      is UiState.Success -> {
+        val all = feedbackUi.data
+        val filtered = all.filter { statusFilter == null || it.statusEnum() == statusFilter }
+        val openCount = all.count { it.statusEnum() == FeedbackStatus.OPEN }
+        val resolvedCount = all.count { it.statusEnum() == FeedbackStatus.RESOLVED }
+
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            AdminSummaryPill("TOTAL: ${all.size}", CyberCyan, Modifier.weight(1f))
+            AdminSummaryPill("OPEN: $openCount", SignalAmber, Modifier.weight(1f))
+            AdminSummaryPill("RESOLVED: $resolvedCount", NeonGreen, Modifier.weight(1f))
+          }
+        }
+
+        if (filtered.isEmpty()) {
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(14.dp),
+              colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+              border = BorderStroke(1.dp, TerminalDivider),
+            ) {
+              Text(
+                text = "No feedback tickets found.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextMuted,
+                modifier = Modifier.padding(18.dp),
+              )
+            }
+          }
+        } else {
+          items(filtered, key = { it.id }) { ticket ->
+            val statusColor =
+              when (ticket.statusEnum()) {
+                FeedbackStatus.OPEN -> SignalAmber
+                FeedbackStatus.REVIEWED -> CyberCyan
+                FeedbackStatus.RESOLVED -> NeonGreen
+              }
+            val contact = ticket.userPhone.ifBlank { ticket.userEmail }.ifBlank { ticket.userId.take(10) }
+
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(14.dp),
+              colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+              border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = ticket.subject,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = TextPrimary,
+                    )
+                    Text(
+                      text = "${ticket.categoryEnum().label} • ${ticket.statusEnum().label} • $contact",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = statusColor,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onDelete(ticket.id) },
+                    modifier = Modifier.size(48.dp).testTag("btn_delete_feedback_${ticket.id}"),
+                  ) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete ticket", tint = AlertCrimson)
+                  }
+                }
+
+                Text(text = ticket.message, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+
+                if (ticket.adminReply.isNotBlank()) {
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = CyberCyan.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Text(
+                      text = "Reply: ${ticket.adminReply}",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = CyberCyan,
+                      modifier = Modifier.padding(8.dp),
+                    )
+                  }
+                }
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  val timeStr =
+                    ticket.createdAt?.toDate()?.let { d ->
+                      SimpleDateFormat("dd MMM, HH:mm", Locale.US).format(d)
+                    } ?: "Syncing..."
+                  Text(text = timeStr, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+
+                  OutlinedButton(
+                    onClick = {
+                      editingTicket = ticket
+                      replyText = ticket.adminReply
+                      selectedStatus = ticket.statusEnum()
+                    },
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier.height(48.dp).testTag("btn_reply_feedback_${ticket.id}"),
+                  ) {
+                    Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("REPLY / STATUS", style = MaterialTheme.typography.labelSmall, color = CyberCyan)
+                  }
                 }
               }
             }

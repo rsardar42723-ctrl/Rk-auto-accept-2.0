@@ -7,6 +7,9 @@ import com.example.model.AdminRecord
 import com.example.model.AppConfig
 import com.example.model.BroadcastMessage
 import com.example.model.BroadcastPriority
+import com.example.model.FeedbackCategory
+import com.example.model.FeedbackRecord
+import com.example.model.FeedbackStatus
 import com.example.model.OtpChallengeRecord
 import com.example.model.UserRecord
 import com.example.util.SecurityHashUtil
@@ -141,6 +144,41 @@ class FirebaseSyncRepository(
         .snapshots()
         .map { snapshot ->
           snapshot.toObjects(BroadcastMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+        }
+        .catch { error -> unwrapFirestoreFailure(error, OperationType.LIST, path, adminUid) },
+    )
+  }
+
+  fun observeMyFeedback(uid: String): Flow<List<FeedbackRecord>> = flow {
+    if (uid.isBlank() || !isValidId(uid)) {
+      emit(emptyList())
+      return@flow
+    }
+    val path = "feedback"
+    emitAll(
+      db.collection("feedback")
+        .whereEqualTo("userId", uid)
+        .snapshots()
+        .map { snapshot ->
+          snapshot.toObjects(FeedbackRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+        }
+        .catch { error -> unwrapFirestoreFailure(error, OperationType.LIST, path, uid) },
+    )
+  }
+
+  fun observeAllFeedbackForAdmin(adminUid: String): Flow<List<FeedbackRecord>> = flow {
+    if (adminUid.isBlank()) {
+      emit(emptyList())
+      return@flow
+    }
+    val path = "feedback"
+    emitAll(
+      db.collection("feedback")
+        .snapshots()
+        .map { snapshot ->
+          snapshot.toObjects(FeedbackRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
         }
         .catch { error -> unwrapFirestoreFailure(error, OperationType.LIST, path, adminUid) },
@@ -551,6 +589,186 @@ class FirebaseSyncRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateUserContact(phone: String, email: String): Result<Unit> {
+    val cleanPhone = phone.trim()
+    val cleanEmail = email.trim()
+    var path = "users"
+    return try {
+      val uid = requireUserId()
+      require(isValidId(uid)) { "Invalid user identifier." }
+      val validPhone = cleanPhone.isEmpty() || cleanPhone.length in 6..24
+      val validEmail = cleanEmail.isEmpty() || (cleanEmail.length in 3..120 && cleanEmail.contains("@"))
+      require(validPhone) { "Phone number must be between 6 and 24 characters." }
+      require(validEmail) { "Enter a valid email address." }
+      require(cleanPhone.isNotEmpty() || cleanEmail.isNotEmpty()) {
+        "Enter either a Phone Number or an Email Address."
+      }
+      val userRef = db.collection("users").document(uid)
+      path = userRef.path
+      userRef.update(
+        mapOf(
+          "phone" to cleanPhone,
+          "email" to cleanEmail,
+          "lastActiveOnline" to true,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ),
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteOwnUserAccount(): Result<Unit> {
+    var path = "users"
+    return try {
+      val uid = requireUserId()
+      require(isValidId(uid)) { "Invalid user identifier." }
+      val userRef = db.collection("users").document(uid)
+      val challengeRef = userRef.collection("private").document("otp_challenge")
+      path = challengeRef.path
+      runCatching { challengeRef.delete().await() }
+      path = userRef.path
+      userRef.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitFeedback(
+    userPhone: String,
+    userEmail: String,
+    category: FeedbackCategory,
+    subject: String,
+    message: String,
+  ): Result<Unit> {
+    val cleanSubject = subject.trim()
+    val cleanMessage = message.trim()
+    val cleanPhone = userPhone.trim().take(24)
+    val cleanEmail = userEmail.trim().take(120)
+    var path = "feedback"
+    return try {
+      val uid = requireUserId()
+      require(isValidId(uid)) { "Invalid user identifier." }
+      require(cleanSubject.length in 1..100) { "Subject must be 1 to 100 characters." }
+      require(cleanMessage.length in 1..1000) { "Message must be 1 to 1000 characters." }
+
+      val docRef = db.collection("feedback").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "userId" to uid,
+          "userPhone" to cleanPhone,
+          "userEmail" to cleanEmail,
+          "category" to category.name,
+          "subject" to cleanSubject,
+          "message" to cleanMessage,
+          "status" to FeedbackStatus.OPEN.name,
+          "adminReply" to "",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ),
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun replyToFeedback(
+    feedbackId: String,
+    status: FeedbackStatus,
+    adminReply: String,
+  ): Result<Unit> {
+    val cleanReply = adminReply.trim().take(1000)
+    var path = "feedback/$feedbackId"
+    return try {
+      requireUserId()
+      require(isValidId(feedbackId)) { "Invalid feedback ID." }
+      val docRef = db.collection("feedback").document(feedbackId)
+      path = docRef.path
+      docRef.update(
+        mapOf(
+          "status" to status.name,
+          "adminReply" to cleanReply,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ),
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteFeedback(feedbackId: String): Result<Unit> {
+    var path = "feedback/$feedbackId"
+    return try {
+      requireUserId()
+      require(isValidId(feedbackId)) { "Invalid feedback ID." }
+      val docRef = db.collection("feedback").document(feedbackId)
+      path = docRef.path
+      docRef.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun resetUserOtpVerification(targetUid: String): Result<Unit> {
+    var path = "users/$targetUid"
+    return try {
+      requireUserId()
+      require(isValidId(targetUid)) { "Invalid target user ID." }
+      val docRef = db.collection("users").document(targetUid)
+      path = docRef.path
+      docRef.update(
+        mapOf(
+          "otpVerified" to false,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ),
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteUserRecord(targetUid: String): Result<Unit> {
+    var path = "users/$targetUid"
+    return try {
+      requireUserId()
+      require(isValidId(targetUid)) { "Invalid target user ID." }
+      val docRef = db.collection("users").document(targetUid)
+      path = docRef.path
+      docRef.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
       Result.failure(e)
     }
   }

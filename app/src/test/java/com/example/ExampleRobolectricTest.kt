@@ -163,6 +163,15 @@ class ExampleRobolectricTest {
       maintenanceMessage = "Test",
     )
     assertEquals("Admin Secret Code verification required.", adminViewModel.feedbackMessage.value)
+
+    adminViewModel.replyToFeedback("f1", com.example.model.FeedbackStatus.RESOLVED, "Done")
+    assertEquals("Admin Secret Code verification required.", adminViewModel.feedbackMessage.value)
+
+    adminViewModel.resetUserOtp(com.example.model.UserRecord(userId = "u1"))
+    assertEquals("Admin Secret Code verification required.", adminViewModel.feedbackMessage.value)
+
+    adminViewModel.deleteUser(com.example.model.UserRecord(userId = "u1"))
+    assertEquals("Admin Secret Code verification required.", adminViewModel.feedbackMessage.value)
     assertFalse(remoteControl.isAdminSessionVerifiedNow())
   }
 
@@ -239,5 +248,30 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("input_min_fare").assertIsDisplayed()
     composeTestRule.onNodeWithText("Set minimum fare & distance rules").assertDoesNotExist()
+
+    // Account, Profile, Settings, Feedback, Help & Account Management tab
+    composeTestRule.onNodeWithTag("nav_tab_account").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("account_settings_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("account_profile_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("btn_edit_contact").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("account_settings_screen")
+      .performScrollToNode(hasTestTag("account_settings_card"))
+    composeTestRule.onNodeWithTag("switch_sound_alert").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("account_settings_screen")
+      .performScrollToNode(hasTestTag("account_feedback_card"))
+    composeTestRule.onNodeWithTag("btn_submit_feedback").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("account_settings_screen")
+      .performScrollToNode(hasTestTag("account_help_card"))
+    composeTestRule.onNodeWithTag("help_topic_permissions").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("account_settings_screen")
+      .performScrollToNode(hasTestTag("account_management_card"))
+    composeTestRule.onNodeWithTag("btn_account_logout").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("btn_account_delete_account").assertIsDisplayed()
   }
 }

@@ -11,6 +11,8 @@ import com.example.data.RemoteControlStateHolder
 import com.example.model.AppConfig
 import com.example.model.BroadcastMessage
 import com.example.model.BroadcastPriority
+import com.example.model.FeedbackRecord
+import com.example.model.FeedbackStatus
 import com.example.model.UiState
 import com.example.model.UserRecord
 import com.example.util.ConnectivityMonitor
@@ -73,6 +75,18 @@ class AdminViewModel(
       }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
+  val feedbackState: StateFlow<UiState<List<FeedbackRecord>>> =
+    remoteControl.adminSessionVerified
+      .flatMapLatest { verified ->
+        if (!verified) {
+          flowOf(UiState.Error("Admin Secret Code required."))
+        } else {
+          syncRepository.observeAllFeedbackForAdmin(adminUid)
+            .asUiState("Failed to load feedback tickets")
+        }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
   private val _feedbackMessage = MutableStateFlow<String?>(null)
   val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
@@ -111,6 +125,74 @@ class AdminViewModel(
         },
       )
       _isMutating.value = false
+    }
+  }
+
+  fun resetUserOtp(user: UserRecord) {
+    if (!requireAdminAuthorized()) return
+    if (!connectivityMonitor.isOnlineNow()) {
+      _feedbackMessage.value = "Internet connection required."
+      return
+    }
+    val label = user.phone.ifBlank { user.email }.ifBlank { user.userId }
+    viewModelScope.launch {
+      _isMutating.value = true
+      syncRepository.resetUserOtpVerification(user.userId).fold(
+        onSuccess = { _feedbackMessage.value = "Reset OTP status for $label" },
+        onFailure = { e -> _feedbackMessage.value = e.localizedMessage ?: "Failed to reset OTP status." },
+      )
+      _isMutating.value = false
+    }
+  }
+
+  fun deleteUser(user: UserRecord) {
+    if (!requireAdminAuthorized()) return
+    if (!connectivityMonitor.isOnlineNow()) {
+      _feedbackMessage.value = "Internet connection required."
+      return
+    }
+    val label = user.phone.ifBlank { user.email }.ifBlank { user.userId }
+    viewModelScope.launch {
+      _isMutating.value = true
+      syncRepository.deleteUserRecord(user.userId).fold(
+        onSuccess = { _feedbackMessage.value = "Removed user $label" },
+        onFailure = { e -> _feedbackMessage.value = e.localizedMessage ?: "Failed to remove user." },
+      )
+      _isMutating.value = false
+    }
+  }
+
+  fun replyToFeedback(
+    feedbackId: String,
+    status: FeedbackStatus,
+    adminReply: String,
+  ) {
+    if (!requireAdminAuthorized()) return
+    if (!connectivityMonitor.isOnlineNow()) {
+      _feedbackMessage.value = "Internet connection required."
+      return
+    }
+    viewModelScope.launch {
+      _isMutating.value = true
+      syncRepository.replyToFeedback(feedbackId, status, adminReply).fold(
+        onSuccess = { _feedbackMessage.value = "Feedback updated (${status.label})" },
+        onFailure = { e -> _feedbackMessage.value = e.localizedMessage ?: "Failed to update feedback." },
+      )
+      _isMutating.value = false
+    }
+  }
+
+  fun deleteFeedback(feedbackId: String) {
+    if (!requireAdminAuthorized()) return
+    if (!connectivityMonitor.isOnlineNow()) {
+      _feedbackMessage.value = "Internet connection required."
+      return
+    }
+    viewModelScope.launch {
+      syncRepository.deleteFeedback(feedbackId).fold(
+        onSuccess = { _feedbackMessage.value = "Feedback deleted" },
+        onFailure = { e -> _feedbackMessage.value = e.localizedMessage ?: "Failed to delete feedback." },
+      )
     }
   }
 

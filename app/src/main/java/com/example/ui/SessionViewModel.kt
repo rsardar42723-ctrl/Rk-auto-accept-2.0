@@ -15,6 +15,8 @@ import com.example.data.RemotePolicySnapshot
 import com.example.data.SettingsRepository
 import com.example.model.AppConfig
 import com.example.model.BroadcastMessage
+import com.example.model.FeedbackCategory
+import com.example.model.FeedbackRecord
 import com.example.model.UiState
 import com.example.model.UserRecord
 import com.example.notify.NotificationHelper
@@ -92,6 +94,12 @@ class SessionViewModel(
   private val _latestUnseenBroadcast = MutableStateFlow<BroadcastMessage?>(null)
   val latestUnseenBroadcast: StateFlow<BroadcastMessage?> = _latestUnseenBroadcast.asStateFlow()
 
+  private val _accountFeedbackMessage = MutableStateFlow<String?>(null)
+  val accountFeedbackMessage: StateFlow<String?> = _accountFeedbackMessage.asStateFlow()
+
+  private val _isAccountBusy = MutableStateFlow(false)
+  val isAccountBusy: StateFlow<Boolean> = _isAccountBusy.asStateFlow()
+
   private fun isBootstrappedOwner(user: FirebaseUser?): Boolean {
     return user?.email?.trim().equals(FirebaseSyncRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) &&
       user?.isEmailVerified == true
@@ -139,6 +147,18 @@ class SessionViewModel(
         flowOf(UiState.Success(emptyList()))
       } else {
         syncRepository.observeActiveBroadcasts(uid).asUiState("Failed to load announcements")
+      }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
+
+  val myFeedbackState: StateFlow<UiState<List<FeedbackRecord>>> =
+    combine(isOnline, _currentUser, userProfileState) { online, user, profileState ->
+      val profile = (profileState as? UiState.Success)?.data
+      Triple(online, user?.uid, profile?.otpVerified == true && !profile.blocked)
+    }.flatMapLatest { (online, uid, activeAuthorized) ->
+      if (!online || uid.isNullOrBlank() || !activeAuthorized) {
+        flowOf(UiState.Success(emptyList()))
+      } else {
+        syncRepository.observeMyFeedback(uid).asUiState("Failed to load feedback history")
       }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(emptyList()))
 
@@ -538,6 +558,100 @@ class SessionViewModel(
       beforeFirebaseSignOut = {},
       onSignOutComplete = { _currentUser.value = null },
     )
+  }
+
+  fun clearAccountFeedbackMessage() {
+    _accountFeedbackMessage.value = null
+  }
+
+  fun updateAccountContact(phone: String, email: String) {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _accountFeedbackMessage.value = "Internet connection required."
+      return
+    }
+    viewModelScope.launch {
+      _isAccountBusy.value = true
+      syncRepository.updateUserContact(phone, email).fold(
+        onSuccess = { _accountFeedbackMessage.value = "Profile contact updated" },
+        onFailure = { e -> _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to update contact." },
+      )
+      _isAccountBusy.value = false
+    }
+  }
+
+  fun submitUserFeedback(
+    category: FeedbackCategory,
+    subject: String,
+    message: String,
+    onSubmitted: () -> Unit = {},
+  ) {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _accountFeedbackMessage.value = "Internet connection required."
+      return
+    }
+    if (subject.trim().isEmpty() || message.trim().isEmpty()) {
+      _accountFeedbackMessage.value = "Enter both subject and message."
+      return
+    }
+    val profile = (userProfileState.value as? UiState.Success)?.data
+    val phone = profile?.phone.orEmpty()
+    val email = profile?.email?.ifBlank { _currentUser.value?.email.orEmpty() }.orEmpty()
+    viewModelScope.launch {
+      _isAccountBusy.value = true
+      syncRepository.submitFeedback(phone, email, category, subject, message).fold(
+        onSuccess = {
+          _accountFeedbackMessage.value = "Feedback sent to support"
+          onSubmitted()
+        },
+        onFailure = { e ->
+          _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to send feedback."
+        },
+      )
+      _isAccountBusy.value = false
+    }
+  }
+
+  fun deleteOwnFeedback(feedbackId: String) {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _accountFeedbackMessage.value = "Internet connection required."
+      return
+    }
+    viewModelScope.launch {
+      syncRepository.deleteFeedback(feedbackId).fold(
+        onSuccess = { _accountFeedbackMessage.value = "Ticket deleted" },
+        onFailure = { e -> _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to delete ticket." },
+      )
+    }
+  }
+
+  fun deleteOwnAccount(credentialManager: CredentialManager) {
+    if (!connectivityMonitor.isOnlineNow()) {
+      _accountFeedbackMessage.value = "Internet connection required."
+      return
+    }
+    viewModelScope.launch {
+      _isAccountBusy.value = true
+      syncRepository.deleteOwnUserAccount().fold(
+        onSuccess = {
+          _isAccountBusy.value = false
+          settingsRepository.setMasterEnabled(false)
+          AutomationForegroundService.stop(appContext, "Account deleted")
+          RouteTrackingForegroundService.stop(appContext)
+          remoteControl.clearSession()
+          _loginState.value = LoginUiState()
+          GoogleAuthHelper.signOut(
+            credentialManager = credentialManager,
+            scope = viewModelScope,
+            beforeFirebaseSignOut = {},
+            onSignOutComplete = { _currentUser.value = null },
+          )
+        },
+        onFailure = { e ->
+          _isAccountBusy.value = false
+          _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to delete account."
+        },
+      )
+    }
   }
 
   fun dismissBroadcastBanner() {

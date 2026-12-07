@@ -82,6 +82,52 @@ data class BroadcastMessage(
   fun priorityEnum(): BroadcastPriority = BroadcastPriority.safeFrom(priority)
 }
 
+enum class FeedbackCategory(val label: String) {
+  FEEDBACK("Feedback"),
+  BUG("Bug"),
+  SUPPORT("Help"),
+  ;
+
+  companion object {
+    fun safeFrom(raw: String?): FeedbackCategory {
+      return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FEEDBACK
+    }
+  }
+}
+
+enum class FeedbackStatus(val label: String) {
+  OPEN("Open"),
+  REVIEWED("Reviewed"),
+  RESOLVED("Resolved"),
+  ;
+
+  companion object {
+    fun safeFrom(raw: String?): FeedbackStatus {
+      return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OPEN
+    }
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FeedbackRecord(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val userPhone: String = "",
+  val userEmail: String = "",
+  val category: String = FeedbackCategory.FEEDBACK.name,
+  val subject: String = "",
+  val message: String = "",
+  val status: String = FeedbackStatus.OPEN.name,
+  val adminReply: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+  fun categoryEnum(): FeedbackCategory = FeedbackCategory.safeFrom(category)
+
+  fun statusEnum(): FeedbackStatus = FeedbackStatus.safeFrom(status)
+}
+
 sealed class UiState<out T> {
   data object Loading : UiState<Nothing>()
   data class Success<T>(val data: T) : UiState<T>()

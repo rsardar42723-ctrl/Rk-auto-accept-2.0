@@ -231,6 +231,70 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FeedbackRecord": {
+      "title": "FeedbackRecord",
+      "description": "User-submitted feedback, bug reports, or support help requests with admin reply and status tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated author Firebase UID."
+        },
+        "userPhone": {
+          "type": "string",
+          "description": "Author contact phone number."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Author contact email address."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["FEEDBACK", "BUG", "SUPPORT"],
+          "description": "Ticket category."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Short summary of feedback or help issue."
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed feedback or support message."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "REVIEWED", "RESOLVED"],
+          "description": "Admin triage status."
+        },
+        "adminReply": {
+          "type": "string",
+          "description": "Optional reply published by an administrator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation time written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update time written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "userPhone",
+        "userEmail",
+        "category",
+        "subject",
+        "message",
+        "status",
+        "adminReply",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -263,6 +327,12 @@
         "$ref": "#/entities/BroadcastMessage"
       },
       "description": "Admin-published announcements and notifications delivered to active users."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": {
+        "$ref": "#/entities/FeedbackRecord"
+      },
+      "description": "User feedback, bug reports, and support requests with admin replies."
     }
   }
 }
