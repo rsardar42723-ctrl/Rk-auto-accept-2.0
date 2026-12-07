@@ -34,6 +34,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ObsidianCardElevated
@@ -142,6 +144,12 @@ object GoogleAuthHelper {
       } catch (e: GetCredentialCancellationException) {
         Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
         onAuthCancelled()
+      } catch (e: NoCredentialException) {
+        Log.w("Auth", "No Google credential available: ${e.message}", e)
+        onAuthError("No Google account found on this device. Add a Google account in Settings.")
+      } catch (e: GetCredentialProviderConfigurationException) {
+        Log.e("Auth", "Google Credential provider unavailable: ${e.message}", e)
+        onAuthError("Google Play Services sign-in is unavailable on this device.")
       } catch (e: Exception) {
         Log.e("Auth", "Google Sign-In failed", e)
         onAuthError(e.localizedMessage ?: "Sign in failed")

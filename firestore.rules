@@ -107,7 +107,7 @@ service cloud.firestore {
                        isValidId(userId) &&
                        isValidUserRecord(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
+                       (!('createdAt' in existing()) || (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt)) &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
                          (isAdmin() &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'otpVerified', 'lastActiveOnline', 'updatedAt'])) ||
@@ -142,7 +142,7 @@ service cloud.firestore {
                          isOwner(userId) &&
                          isValidOtpChallenge(incoming()) &&
                          incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
+                         (!('createdAt' in existing()) || (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt)) &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['codeHash', 'phone', 'email', 'expiresAtMs', 'updatedAt']);
 
@@ -170,7 +170,7 @@ service cloud.firestore {
                        isOwner(adminUid) &&
                        isValidAdminRecord(incoming()) &&
                        incoming().adminUid == existing().adminUid &&
-                       incoming().createdAt == existing().createdAt &&
+                       (!('createdAt' in existing()) || (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt)) &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['secretSalt', 'secretHash', 'updatedAt']);
 
@@ -218,7 +218,7 @@ service cloud.firestore {
                        isValidId(broadcastId) &&
                        isValidBroadcast(incoming()) &&
                        incoming().senderUid == existing().senderUid &&
-                       incoming().createdAt == existing().createdAt &&
+                       (!('createdAt' in existing()) || (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt)) &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority', 'active', 'updatedAt']);
 

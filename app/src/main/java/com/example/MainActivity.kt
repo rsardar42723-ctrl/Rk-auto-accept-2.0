@@ -189,8 +189,14 @@ fun RkAutoAcceptApp() {
       currentUser == null ||
         (userProfileUi as? UiState.Success)?.data == null ||
         !((userProfileUi as? UiState.Success)?.data?.otpVerified ?: false) -> {
+        val profileSyncError = (userProfileUi as? UiState.Error)?.message
         UserLoginScreen(
-          state = loginState,
+          state =
+            if (loginState.errorMessage.isNullOrBlank() && !profileSyncError.isNullOrBlank()) {
+              loginState.copy(errorMessage = profileSyncError)
+            } else {
+              loginState
+            },
           connectedGoogleEmail = currentUser?.email,
           onPhoneChanged = { sessionViewModel.onPhoneChanged(it) },
           onEmailChanged = { sessionViewModel.onEmailChanged(it) },
