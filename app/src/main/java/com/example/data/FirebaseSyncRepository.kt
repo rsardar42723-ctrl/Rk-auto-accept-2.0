@@ -15,6 +15,7 @@ import com.example.model.UserRecord
 import com.example.util.SecurityHashUtil
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -24,8 +25,8 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -36,15 +37,25 @@ sealed class AdminSecretCheckResult {
 }
 
 class FirebaseSyncRepository(
-  private val db: FirebaseFirestore,
+  private val db: FirebaseFirestore?,
+  private val auth: FirebaseAuth?,
 ) {
-  constructor(context: Context) : this(createFirestore(context))
+  constructor(context: Context) : this(
+    db = createFirestoreOrNull(context),
+    auth = getAuthOrNull(context),
+  )
 
-  private val auth = Firebase.auth
+  fun isFirebaseReady(): Boolean = db != null && auth != null
+
+  private fun requireDb(): FirebaseFirestore {
+    return db ?: throw IllegalStateException("Firebase google-services.json configuration missing in APK.")
+  }
 
   private fun requireUserId(): String {
-    return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-      ?: throw IllegalStateException("Google Sign-In is required before accessing cloud sync.")
+    val firebaseAuth = auth
+      ?: throw IllegalStateException("Firebase google-services.json configuration missing in APK.")
+    return firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() }
+      ?: throw IllegalStateException("Please verify Google account first.")
   }
 
   private fun isValidId(id: String): Boolean {
@@ -58,20 +69,21 @@ class FirebaseSyncRepository(
         .firstOrNull()
     if (firestoreError == null && error is CancellationException) throw error
     val exceptionToLog = firestoreError ?: (error as? Exception)
-    if (exceptionToLog != null && (expectedUid == null || auth.currentUser?.uid == expectedUid)) {
+    if (exceptionToLog != null && (expectedUid == null || auth?.currentUser?.uid == expectedUid)) {
       handleFirestoreError(exceptionToLog, operationType, path)
     }
     throw (firestoreError ?: error)
   }
 
   fun observeCurrentUser(uid: String): Flow<UserRecord?> = flow {
-    if (uid.isBlank() || !isValidId(uid)) {
+    val firestore = db
+    if (firestore == null || uid.isBlank() || !isValidId(uid)) {
       emit(null)
       return@flow
     }
     val path = "users/$uid"
     emitAll(
-      db.collection("users").document(uid)
+      firestore.collection("users").document(uid)
         .snapshots()
         .map { snapshot ->
           if (!snapshot.exists()) null
@@ -82,13 +94,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeGlobalConfig(uid: String): Flow<AppConfig> = flow {
-    if (uid.isBlank()) {
+    val firestore = db
+    if (firestore == null || uid.isBlank()) {
       emit(AppConfig())
       return@flow
     }
     val path = "app_config/global"
     emitAll(
-      db.collection("app_config").document("global")
+      firestore.collection("app_config").document("global")
         .snapshots()
         .map { snapshot ->
           if (!snapshot.exists()) AppConfig()
@@ -99,13 +112,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeActiveBroadcasts(uid: String): Flow<List<BroadcastMessage>> = flow {
-    if (uid.isBlank()) {
+    val firestore = db
+    if (firestore == null || uid.isBlank()) {
       emit(emptyList())
       return@flow
     }
     val path = "broadcasts"
     emitAll(
-      db.collection("broadcasts")
+      firestore.collection("broadcasts")
         .whereEqualTo("active", true)
         .snapshots()
         .map { snapshot ->
@@ -117,13 +131,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeAllUsersForAdmin(adminUid: String): Flow<List<UserRecord>> = flow {
-    if (adminUid.isBlank()) {
+    val firestore = db
+    if (firestore == null || adminUid.isBlank()) {
       emit(emptyList())
       return@flow
     }
     val path = "users"
     emitAll(
-      db.collection("users")
+      firestore.collection("users")
         .snapshots()
         .map { snapshot ->
           snapshot.toObjects(UserRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -134,13 +149,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeAllBroadcastsForAdmin(adminUid: String): Flow<List<BroadcastMessage>> = flow {
-    if (adminUid.isBlank()) {
+    val firestore = db
+    if (firestore == null || adminUid.isBlank()) {
       emit(emptyList())
       return@flow
     }
     val path = "broadcasts"
     emitAll(
-      db.collection("broadcasts")
+      firestore.collection("broadcasts")
         .snapshots()
         .map { snapshot ->
           snapshot.toObjects(BroadcastMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -151,13 +167,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeMyFeedback(uid: String): Flow<List<FeedbackRecord>> = flow {
-    if (uid.isBlank() || !isValidId(uid)) {
+    val firestore = db
+    if (firestore == null || uid.isBlank() || !isValidId(uid)) {
       emit(emptyList())
       return@flow
     }
     val path = "feedback"
     emitAll(
-      db.collection("feedback")
+      firestore.collection("feedback")
         .whereEqualTo("userId", uid)
         .snapshots()
         .map { snapshot ->
@@ -169,13 +186,14 @@ class FirebaseSyncRepository(
   }
 
   fun observeAllFeedbackForAdmin(adminUid: String): Flow<List<FeedbackRecord>> = flow {
-    if (adminUid.isBlank()) {
+    val firestore = db
+    if (firestore == null || adminUid.isBlank()) {
       emit(emptyList())
       return@flow
     }
     val path = "feedback"
     emitAll(
-      db.collection("feedback")
+      firestore.collection("feedback")
         .snapshots()
         .map { snapshot ->
           snapshot.toObjects(FeedbackRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -187,7 +205,7 @@ class FirebaseSyncRepository(
 
   suspend fun upsertUserContactAndIssueOtp(
     phone: String,
-    email: String,
+    email: String = "",
     codeHash: String,
     expiresAtMs: Long,
   ): Result<Unit> {
@@ -195,18 +213,17 @@ class FirebaseSyncRepository(
     val cleanEmail = email.trim()
     var path = "users"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       require(isValidId(uid)) { "Invalid user identifier." }
-      val validPhone = cleanPhone.isEmpty() || cleanPhone.length in 6..24
-      val validEmail = cleanEmail.isEmpty() || (cleanEmail.length in 3..120 && cleanEmail.contains("@"))
-      require(validPhone) { "Phone number must be between 6 and 24 characters." }
-      require(validEmail) { "Enter a valid email address." }
-      require(cleanPhone.isNotEmpty() || cleanEmail.isNotEmpty()) {
-        "Enter either a Phone Number or an Email Address."
+      require(cleanPhone.length in 6..24) {
+        "Enter a valid phone number (6 to 24 digits)."
       }
+      val validEmail = cleanEmail.isEmpty() || (cleanEmail.length in 3..120 && cleanEmail.contains("@"))
+      require(validEmail) { "Enter a valid email address." }
       require(codeHash.length in 32..128) { "Invalid verification hash." }
 
-      val userRef = db.collection("users").document(uid)
+      val userRef = firestore.collection("users").document(uid)
       path = userRef.path
       val existingUser = userRef.get().await()
       if (!existingUser.exists()) {
@@ -279,8 +296,9 @@ class FirebaseSyncRepository(
     }
     var path = "users"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
-      val userRef = db.collection("users").document(uid)
+      val userRef = firestore.collection("users").document(uid)
       val challengeRef = userRef.collection("private").document("otp_challenge")
       path = challengeRef.path
       val challengeSnap = challengeRef.get().await()
@@ -304,9 +322,8 @@ class FirebaseSyncRepository(
 
       val trimmedPhone = phone.trim()
       val trimmedEmail = email.trim()
-      val useSubmitted = trimmedPhone.length in 6..24 || (trimmedEmail.length in 3..120 && trimmedEmail.contains("@"))
-      val cleanPhone = if (useSubmitted) trimmedPhone else challenge.phone
-      val cleanEmail = if (useSubmitted) trimmedEmail else challenge.email
+      val cleanPhone = if (trimmedPhone.length in 6..24) trimmedPhone else challenge.phone
+      val cleanEmail = if (trimmedEmail.isNotEmpty()) trimmedEmail else challenge.email
       path = userRef.path
       userRef.update(
         mapOf(
@@ -328,8 +345,9 @@ class FirebaseSyncRepository(
   }
 
   suspend fun resetOtpVerificationOnSignOut(): Result<Unit> {
-    val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
-    val userRef = db.collection("users").document(uid)
+    val firestore = db ?: return Result.success(Unit)
+    val uid = auth?.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+    val userRef = firestore.collection("users").document(uid)
     return try {
       val snap = userRef.get().await()
       if (snap.exists()) {
@@ -351,7 +369,11 @@ class FirebaseSyncRepository(
   }
 
   suspend fun verifyAdminSecretCode(enteredCode: String): Result<AdminSecretCheckResult> {
-    val currentUser = auth.currentUser
+    val firestore = db
+    val currentUser = auth?.currentUser
+    if (firestore == null || auth == null) {
+      return Result.success(AdminSecretCheckResult.Denied("Firebase configuration missing in APK."))
+    }
     if (currentUser == null || currentUser.uid.isBlank()) {
       return Result.success(AdminSecretCheckResult.Denied("Please sign in with the Admin Google account first."))
     }
@@ -360,7 +382,7 @@ class FirebaseSyncRepository(
     val isBootstrappedOwner =
       email.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) && currentUser.isEmailVerified
 
-    val adminDocRef = db.collection("admins").document(uid)
+    val adminDocRef = firestore.collection("admins").document(uid)
     return try {
       val adminSnap =
         try {
@@ -438,14 +460,15 @@ class FirebaseSyncRepository(
     val cleanCode = newSecretCode.trim()
     var path = "admins"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
-      val email = auth.currentUser?.email?.trim().orEmpty()
+      val email = auth?.currentUser?.email?.trim().orEmpty()
       require(cleanCode.length >= 6) { "Personal Admin Secret Code must be at least 6 characters." }
       require(email.length in 3..120) { "Verified Admin email is required." }
 
       val salt = SecurityHashUtil.generateSaltHex(16)
       val hash = SecurityHashUtil.hashSecretWithSalt(cleanCode, salt)
-      val docRef = db.collection("admins").document(uid)
+      val docRef = firestore.collection("admins").document(uid)
       path = docRef.path
 
       val existing = docRef.get().await()
@@ -481,9 +504,10 @@ class FirebaseSyncRepository(
   suspend fun setUserBlocked(targetUid: String, blocked: Boolean): Result<Unit> {
     var path = "users/$targetUid"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(targetUid)) { "Invalid target user ID." }
-      val docRef = db.collection("users").document(targetUid)
+      val docRef = firestore.collection("users").document(targetUid)
       path = docRef.path
       docRef.update(
         mapOf(
@@ -508,9 +532,12 @@ class FirebaseSyncRepository(
     maintenanceMessage: String,
   ): Result<Unit> {
     val cleanMsg = maintenanceMessage.trim().take(300)
-    val docRef = db.collection("app_config").document("global")
+    var path = "app_config/global"
     return try {
+      val firestore = requireDb()
       val adminUid = requireUserId()
+      val docRef = firestore.collection("app_config").document("global")
+      path = docRef.path
       val payload =
         mapOf(
           "autoAcceptEnabled" to autoAcceptEnabled,
@@ -531,7 +558,7 @@ class FirebaseSyncRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docRef.path)
+      handleFirestoreError(e, OperationType.WRITE, path)
       Result.failure(e)
     }
   }
@@ -545,11 +572,12 @@ class FirebaseSyncRepository(
     val cleanMessage = message.trim()
     var path = "broadcasts"
     return try {
+      val firestore = requireDb()
       val adminUid = requireUserId()
       require(cleanTitle.length in 1..100) { "Broadcast title must be 1 to 100 characters." }
       require(cleanMessage.length in 1..1000) { "Broadcast message must be 1 to 1000 characters." }
 
-      val docRef = db.collection("broadcasts").document()
+      val docRef = firestore.collection("broadcasts").document()
       path = docRef.path
       val payload =
         mapOf(
@@ -574,9 +602,10 @@ class FirebaseSyncRepository(
   suspend fun toggleBroadcastActive(broadcastId: String, active: Boolean): Result<Unit> {
     var path = "broadcasts/$broadcastId"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(broadcastId)) { "Invalid broadcast ID." }
-      val docRef = db.collection("broadcasts").document(broadcastId)
+      val docRef = firestore.collection("broadcasts").document(broadcastId)
       path = docRef.path
       docRef.update(
         mapOf(
@@ -593,21 +622,18 @@ class FirebaseSyncRepository(
     }
   }
 
-  suspend fun updateUserContact(phone: String, email: String): Result<Unit> {
+  suspend fun updateUserContact(phone: String, email: String = ""): Result<Unit> {
     val cleanPhone = phone.trim()
     val cleanEmail = email.trim()
     var path = "users"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       require(isValidId(uid)) { "Invalid user identifier." }
-      val validPhone = cleanPhone.isEmpty() || cleanPhone.length in 6..24
+      require(cleanPhone.length in 6..24) { "Phone number must be between 6 and 24 digits." }
       val validEmail = cleanEmail.isEmpty() || (cleanEmail.length in 3..120 && cleanEmail.contains("@"))
-      require(validPhone) { "Phone number must be between 6 and 24 characters." }
       require(validEmail) { "Enter a valid email address." }
-      require(cleanPhone.isNotEmpty() || cleanEmail.isNotEmpty()) {
-        "Enter either a Phone Number or an Email Address."
-      }
-      val userRef = db.collection("users").document(uid)
+      val userRef = firestore.collection("users").document(uid)
       path = userRef.path
       userRef.update(
         mapOf(
@@ -629,9 +655,10 @@ class FirebaseSyncRepository(
   suspend fun deleteOwnUserAccount(): Result<Unit> {
     var path = "users"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       require(isValidId(uid)) { "Invalid user identifier." }
-      val userRef = db.collection("users").document(uid)
+      val userRef = firestore.collection("users").document(uid)
       val challengeRef = userRef.collection("private").document("otp_challenge")
       path = challengeRef.path
       runCatching { challengeRef.delete().await() }
@@ -659,12 +686,13 @@ class FirebaseSyncRepository(
     val cleanEmail = userEmail.trim().take(120)
     var path = "feedback"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       require(isValidId(uid)) { "Invalid user identifier." }
       require(cleanSubject.length in 1..100) { "Subject must be 1 to 100 characters." }
       require(cleanMessage.length in 1..1000) { "Message must be 1 to 1000 characters." }
 
-      val docRef = db.collection("feedback").document()
+      val docRef = firestore.collection("feedback").document()
       path = docRef.path
       docRef.set(
         mapOf(
@@ -697,9 +725,10 @@ class FirebaseSyncRepository(
     val cleanReply = adminReply.trim().take(1000)
     var path = "feedback/$feedbackId"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(feedbackId)) { "Invalid feedback ID." }
-      val docRef = db.collection("feedback").document(feedbackId)
+      val docRef = firestore.collection("feedback").document(feedbackId)
       path = docRef.path
       docRef.update(
         mapOf(
@@ -720,9 +749,10 @@ class FirebaseSyncRepository(
   suspend fun deleteFeedback(feedbackId: String): Result<Unit> {
     var path = "feedback/$feedbackId"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(feedbackId)) { "Invalid feedback ID." }
-      val docRef = db.collection("feedback").document(feedbackId)
+      val docRef = firestore.collection("feedback").document(feedbackId)
       path = docRef.path
       docRef.delete().await()
       Result.success(Unit)
@@ -737,9 +767,10 @@ class FirebaseSyncRepository(
   suspend fun resetUserOtpVerification(targetUid: String): Result<Unit> {
     var path = "users/$targetUid"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(targetUid)) { "Invalid target user ID." }
-      val docRef = db.collection("users").document(targetUid)
+      val docRef = firestore.collection("users").document(targetUid)
       path = docRef.path
       docRef.update(
         mapOf(
@@ -759,9 +790,10 @@ class FirebaseSyncRepository(
   suspend fun deleteUserRecord(targetUid: String): Result<Unit> {
     var path = "users/$targetUid"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(targetUid)) { "Invalid target user ID." }
-      val docRef = db.collection("users").document(targetUid)
+      val docRef = firestore.collection("users").document(targetUid)
       path = docRef.path
       docRef.delete().await()
       Result.success(Unit)
@@ -776,9 +808,10 @@ class FirebaseSyncRepository(
   suspend fun deleteBroadcast(broadcastId: String): Result<Unit> {
     var path = "broadcasts/$broadcastId"
     return try {
+      val firestore = requireDb()
       requireUserId()
       require(isValidId(broadcastId)) { "Invalid broadcast ID." }
-      val docRef = db.collection("broadcasts").document(broadcastId)
+      val docRef = firestore.collection("broadcasts").document(broadcastId)
       path = docRef.path
       docRef.delete().await()
       Result.success(Unit)
@@ -793,14 +826,25 @@ class FirebaseSyncRepository(
   companion object {
     const val BOOTSTRAP_ADMIN_EMAIL = "rahulking2759@gmail.com"
 
-    fun createFirestore(context: Context): FirebaseFirestore {
+    fun ensureFirebaseInitialized(context: Context): Boolean {
       val appCtx = context.applicationContext
-      if (FirebaseApp.getApps(appCtx).isEmpty()) {
-        FirebaseApp.initializeApp(appCtx)
-      }
-      return FirebaseFirestore.getInstance(
-        appCtx.getString(R.string.firestore_database_id),
-      )
+      if (FirebaseApp.getApps(appCtx).isNotEmpty()) return true
+      return runCatching { FirebaseApp.initializeApp(appCtx) != null }.getOrDefault(false)
+    }
+
+    fun getAuthOrNull(context: Context): FirebaseAuth? {
+      if (!ensureFirebaseInitialized(context)) return null
+      return runCatching { Firebase.auth }.getOrNull()
+    }
+
+    fun createFirestoreOrNull(context: Context): FirebaseFirestore? {
+      val appCtx = context.applicationContext
+      if (!ensureFirebaseInitialized(appCtx)) return null
+      return runCatching {
+        FirebaseFirestore.getInstance(
+          appCtx.getString(R.string.firestore_database_id),
+        )
+      }.getOrNull()
     }
   }
 }

@@ -69,7 +69,7 @@ object NotificationHelper {
       }
 
     return NotificationCompat.Builder(context, CHANNEL_STATUS)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_rk)
       .setContentTitle("RK AUTO ACCEPT 2.0 • ACTIVE")
       .setContentText(statusText)
       .setOngoing(true)
@@ -87,7 +87,7 @@ object NotificationHelper {
     val contentIntent = mainActivityPendingIntent(context)
     val kmText = String.format(java.util.Locale.US, "%.2f km", distanceKm)
     return NotificationCompat.Builder(context, CHANNEL_STATUS)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_rk)
       .setContentTitle("RK ROUTE TRACKER • $kmText TODAY")
       .setContentText("Recording GPS route line and daily distance")
       .setOngoing(true)
@@ -113,7 +113,7 @@ object NotificationHelper {
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ALERTS)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_rk)
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -135,7 +135,7 @@ object NotificationHelper {
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ALERTS)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_rk)
         .setContentTitle(title)
         .setContentText(reason)
         .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
@@ -157,7 +157,7 @@ object NotificationHelper {
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ALERTS)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_rk)
         .setContentTitle("RK Broadcast • $title")
         .setContentText(message)
         .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -179,7 +179,7 @@ object NotificationHelper {
     val body = "Your RK Auto Accept 2.0 verification code is: $otpCode"
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ALERTS)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_rk)
         .setContentTitle("Verification Code Ready")
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))

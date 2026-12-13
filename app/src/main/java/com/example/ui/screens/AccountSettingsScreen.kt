@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -66,11 +67,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.util.CrashDiagnostics
 import com.example.model.BroadcastMessage
 import com.example.model.DailyRouteState
 import com.example.model.DailyStats
@@ -139,7 +142,7 @@ private val DRIVER_HELP_TOPICS =
       title = "Account & OTP",
       steps =
         listOf(
-          "1. Keep either Phone Number or Email updated under My Profile.",
+          "1. Update your Phone Number anytime under My Profile.",
           "2. Support tickets show Admin replies live inside Feedback.",
           "3. Delete Account removes your cloud profile and signs out.",
         ),
@@ -149,7 +152,6 @@ private val DRIVER_HELP_TOPICS =
 @Composable
 fun AccountSettingsScreen(
   userProfile: UserRecord?,
-  googleEmail: String,
   dailyStats: DailyStats,
   routeState: DailyRouteState,
   filterConfig: RideFilterConfig,
@@ -157,7 +159,7 @@ fun AccountSettingsScreen(
   broadcasts: List<BroadcastMessage>,
   myFeedbackState: UiState<List<FeedbackRecord>>,
   isAccountBusy: Boolean,
-  onUpdateContact: (String, String) -> Unit,
+  onUpdatePhone: (String) -> Unit,
   onToggleSoundAlert: (Boolean) -> Unit,
   onToggleTripCompletionLock: (Boolean) -> Unit,
   onToggleStopOnDailyTarget: (Boolean) -> Unit,
@@ -172,12 +174,14 @@ fun AccountSettingsScreen(
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
+  val context = LocalContext.current
 
   var showEditContactDialog by rememberSaveable { mutableStateOf(false) }
   var editPhone by rememberSaveable { mutableStateOf("") }
-  var editEmail by rememberSaveable { mutableStateOf("") }
 
   var showBroadcastsDialog by rememberSaveable { mutableStateOf(false) }
+  var showDiagnosticsDialog by rememberSaveable { mutableStateOf(false) }
+  var crashSummary by remember { mutableStateOf<String?>(null) }
   var showResetStatsDialog by rememberSaveable { mutableStateOf(false) }
   var showDeleteAccountDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -191,37 +195,26 @@ fun AccountSettingsScreen(
       onDismissRequest = { showEditContactDialog = false },
       containerColor = ObsidianCard,
       title = {
-        Text("EDIT PROFILE CONTACT", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+        Text("EDIT PHONE NUMBER", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          OutlinedTextField(
-            value = editPhone,
-            onValueChange = { editPhone = it },
-            label = { Text("Phone Number", style = MaterialTheme.typography.labelMedium) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            colors = accountInputColors(),
-            modifier = Modifier.fillMaxWidth().testTag("edit_contact_phone_input"),
-          )
-          OutlinedTextField(
-            value = editEmail,
-            onValueChange = { editEmail = it },
-            label = { Text("Email Address", style = MaterialTheme.typography.labelMedium) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            colors = accountInputColors(),
-            modifier = Modifier.fillMaxWidth().testTag("edit_contact_email_input"),
-          )
-        }
+        OutlinedTextField(
+          value = editPhone,
+          onValueChange = { editPhone = it },
+          label = { Text("Phone Number", style = MaterialTheme.typography.labelMedium) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+          colors = accountInputColors(),
+          modifier = Modifier.fillMaxWidth().testTag("edit_contact_phone_input"),
+        )
       },
       confirmButton = {
         Button(
           onClick = {
-            onUpdateContact(editPhone, editEmail)
+            onUpdatePhone(editPhone)
             showEditContactDialog = false
           },
-          enabled = editPhone.trim().isNotEmpty() || editEmail.trim().isNotEmpty(),
+          enabled = editPhone.trim().length in 6..24,
           colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = ObsidianVoid),
           modifier = Modifier.testTag("btn_save_contact"),
         ) {
@@ -231,6 +224,49 @@ fun AccountSettingsScreen(
       dismissButton = {
         TextButton(onClick = { showEditContactDialog = false }) {
           Text("CANCEL", color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  if (showDiagnosticsDialog) {
+    AlertDialog(
+      onDismissRequest = { showDiagnosticsDialog = false },
+      containerColor = ObsidianCard,
+      title = {
+        Text("APP DIAGNOSTICS", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+      },
+      text = {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = ObsidianCardElevated,
+          border = BorderStroke(1.dp, TerminalDivider),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = crashSummary ?: "No crashes recorded.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (crashSummary == null) TextSecondary else SignalAmber,
+            modifier = Modifier.padding(12.dp).testTag("diagnostics_summary_text"),
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showDiagnosticsDialog = false }) {
+          Text("CLOSE", color = NeonGreen)
+        }
+      },
+      dismissButton = {
+        if (crashSummary != null) {
+          TextButton(
+            onClick = {
+              CrashDiagnostics.clear(context)
+              crashSummary = null
+            },
+            modifier = Modifier.testTag("btn_clear_diagnostics"),
+          ) {
+            Text("CLEAR", color = AlertCrimson)
+          }
         }
       },
     )
@@ -333,9 +369,7 @@ fun AccountSettingsScreen(
     )
   }
 
-  val primaryContact =
-    userProfile?.phone?.ifBlank { userProfile.email }
-      ?: googleEmail.ifBlank { "Driver Account" }
+  val primaryContact = userProfile?.phone?.ifBlank { "Driver Account" } ?: "Driver Account"
   val initials =
     primaryContact
       .trim()
@@ -428,14 +462,13 @@ fun AccountSettingsScreen(
             OutlinedButton(
               onClick = {
                 editPhone = userProfile?.phone.orEmpty()
-                editEmail = userProfile?.email?.ifBlank { googleEmail }.orEmpty()
                 showEditContactDialog = true
               },
               shape = RoundedCornerShape(10.dp),
               border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.6f)),
               modifier = Modifier.height(48.dp).testTag("btn_edit_contact"),
             ) {
-              Icon(Icons.Filled.Edit, contentDescription = "Edit contact", tint = CyberCyan, modifier = Modifier.size(16.dp))
+              Icon(Icons.Filled.Edit, contentDescription = "Edit phone", tint = CyberCyan, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("EDIT", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
             }
@@ -444,8 +477,6 @@ fun AccountSettingsScreen(
           HorizontalDivider(color = TerminalDivider)
 
           ProfileDetailRow("Phone", userProfile?.phone?.ifBlank { "Not linked" } ?: "Not linked")
-          ProfileDetailRow("Email", userProfile?.email?.ifBlank { googleEmail.ifBlank { "Not linked" } } ?: googleEmail.ifBlank { "Not linked" })
-          ProfileDetailRow("Google Account", googleEmail.ifBlank { "Connected" })
           ProfileDetailRow(
             "Account ID",
             userProfile?.userId?.take(12)?.ifBlank { "Local Session" } ?: "Local Session",
@@ -562,13 +593,31 @@ fun AccountSettingsScreen(
             }
           }
 
-          OutlinedButton(
-            onClick = { showResetStatsDialog = true },
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_account_reset_stats"),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text("RESET TODAY STATS", style = MaterialTheme.typography.labelMedium, color = SignalAmber)
+            OutlinedButton(
+              onClick = { showResetStatsDialog = true },
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.55f)),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("btn_account_reset_stats"),
+            ) {
+              Text("RESET STATS", style = MaterialTheme.typography.labelMedium, color = SignalAmber)
+            }
+            OutlinedButton(
+              onClick = {
+                crashSummary = CrashDiagnostics.getLastCrashSummary(context)
+                showDiagnosticsDialog = true
+              },
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("btn_view_diagnostics"),
+            ) {
+              Icon(Icons.Filled.BugReport, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("CRASH LOG", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+            }
           }
         }
       }

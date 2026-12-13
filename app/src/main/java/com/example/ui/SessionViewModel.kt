@@ -46,7 +46,6 @@ import kotlinx.coroutines.launch
 
 data class LoginUiState(
   val phone: String = "",
-  val email: String = "",
   val otpCode: String = "",
   val otpSent: Boolean = false,
   val issuedOtpNotice: String? = null,
@@ -76,7 +75,8 @@ class SessionViewModel(
   private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
-  private val auth = runCatching { Firebase.auth }.getOrNull()
+  private val auth = FirebaseSyncRepository.getAuthOrNull(appContext)
+  val isFirebaseReady: Boolean = syncRepository.isFirebaseReady()
 
   val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
   val policySnapshot: StateFlow<RemotePolicySnapshot> = remoteControl.policy
@@ -250,10 +250,6 @@ class SessionViewModel(
     _loginState.value = _loginState.value.copy(phone = value, errorMessage = null)
   }
 
-  fun onEmailChanged(value: String) {
-    _loginState.value = _loginState.value.copy(email = value, errorMessage = null)
-  }
-
   fun onOtpChanged(value: String) {
     _loginState.value = _loginState.value.copy(otpCode = value, errorMessage = null)
   }
@@ -282,18 +278,17 @@ class SessionViewModel(
       _loginState.value = _loginState.value.copy(errorMessage = "Internet connection required. Turn on Mobile Data or Wi-Fi.")
       return
     }
+    if (!isFirebaseReady) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Firebase configuration missing in APK (add google-services.json).")
+      return
+    }
     val phone = _loginState.value.phone.trim()
-    val email = _loginState.value.email.trim()
-    if (phone.isEmpty() && email.isEmpty()) {
-      _loginState.value = _loginState.value.copy(errorMessage = "Enter either a Phone Number or an Email Address.")
+    if (phone.isEmpty()) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Enter your Phone Number.")
       return
     }
-    if (phone.isNotEmpty() && phone.length !in 6..24) {
+    if (phone.length !in 6..24) {
       _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid phone number.")
-      return
-    }
-    if (email.isNotEmpty() && (email.length < 3 || !email.contains("@"))) {
-      _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid email address.")
       return
     }
     if (auth?.currentUser == null) {
@@ -310,7 +305,7 @@ class SessionViewModel(
       val result =
         syncRepository.upsertUserContactAndIssueOtp(
           phone = phone,
-          email = email,
+          email = "",
           codeHash = codeHash,
           expiresAtMs = expiresAtMs,
         )
@@ -358,7 +353,7 @@ class SessionViewModel(
         syncRepository.verifyOtpChallenge(
           enteredOtp = enteredOtp,
           phone = state.phone,
-          email = state.email,
+          email = "",
         )
       result.fold(
         onSuccess = { valid ->
@@ -564,16 +559,16 @@ class SessionViewModel(
     _accountFeedbackMessage.value = null
   }
 
-  fun updateAccountContact(phone: String, email: String) {
+  fun updateAccountPhone(phone: String) {
     if (!connectivityMonitor.isOnlineNow()) {
       _accountFeedbackMessage.value = "Internet connection required."
       return
     }
     viewModelScope.launch {
       _isAccountBusy.value = true
-      syncRepository.updateUserContact(phone, email).fold(
-        onSuccess = { _accountFeedbackMessage.value = "Profile contact updated" },
-        onFailure = { e -> _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to update contact." },
+      syncRepository.updateUserContact(phone = phone, email = "").fold(
+        onSuccess = { _accountFeedbackMessage.value = "Phone number updated" },
+        onFailure = { e -> _accountFeedbackMessage.value = e.localizedMessage ?: "Failed to update phone number." },
       )
       _isAccountBusy.value = false
     }
@@ -595,10 +590,9 @@ class SessionViewModel(
     }
     val profile = (userProfileState.value as? UiState.Success)?.data
     val phone = profile?.phone.orEmpty()
-    val email = profile?.email?.ifBlank { _currentUser.value?.email.orEmpty() }.orEmpty()
     viewModelScope.launch {
       _isAccountBusy.value = true
-      syncRepository.submitFeedback(phone, email, category, subject, message).fold(
+      syncRepository.submitFeedback(phone, "", category, subject, message).fold(
         onSuccess = {
           _accountFeedbackMessage.value = "Feedback sent to support"
           onSubmitted()

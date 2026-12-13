@@ -88,20 +88,13 @@ import com.example.ui.theme.NeonGreenDim
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.RkAutoAcceptTheme
 import com.example.ui.theme.TextMuted
+import com.example.util.CrashDiagnostics
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-val crashButton = Button(this)
-crashButton.text = "Test Crash"
-crashButton.setOnClickListener {
-   throw RuntimeException("Test Crash") // Force a crash
-}
-
-addContentView(crashButton, ViewGroup.LayoutParams(
-       ViewGroup.LayoutParams.MATCH_PARENT,
-       ViewGroup.LayoutParams.WRAP_CONTENT))
+    CrashDiagnostics.install(applicationContext)
     NotificationHelper.ensureChannels(this)
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -202,21 +195,23 @@ fun RkAutoAcceptApp() {
         }
       }
 
-      // 5. Open Self-Signup / User Login Gate (Phone first, Email second, Alphanumeric OTP)
+      // 5. Open Self-Signup / User Login Gate (Phone Number + Alphanumeric OTP)
       currentUser == null ||
         (userProfileUi as? UiState.Success)?.data == null ||
         !((userProfileUi as? UiState.Success)?.data?.otpVerified ?: false) -> {
         val profileSyncError = (userProfileUi as? UiState.Error)?.message
+        val effectiveLoginError =
+          when {
+            !loginState.errorMessage.isNullOrBlank() -> loginState.errorMessage
+            !profileSyncError.isNullOrBlank() -> profileSyncError
+            !sessionViewModel.isFirebaseReady ->
+              "Firebase configuration missing in APK (add google-services.json)."
+            else -> null
+          }
         UserLoginScreen(
-          state =
-            if (loginState.errorMessage.isNullOrBlank() && !profileSyncError.isNullOrBlank()) {
-              loginState.copy(errorMessage = profileSyncError)
-            } else {
-              loginState
-            },
+          state = loginState.copy(errorMessage = effectiveLoginError),
           connectedGoogleEmail = currentUser?.email,
           onPhoneChanged = { sessionViewModel.onPhoneChanged(it) },
-          onEmailChanged = { sessionViewModel.onEmailChanged(it) },
           onOtpChanged = { sessionViewModel.onOtpChanged(it) },
           onGoogleSignInSuccess = { sessionViewModel.onGoogleSignInSuccess() },
           onGoogleSignInError = { msg -> sessionViewModel.onGoogleSignInError(msg) },
@@ -259,11 +254,10 @@ fun RkAutoAcceptApp() {
             remotePolicy = policySnapshot,
             broadcasts = broadcasts,
             userProfile = userProfile,
-            googleEmail = currentUser?.email.orEmpty(),
             myFeedbackState = myFeedbackUi,
             accountFeedbackMessage = accountFeedbackMessage,
             isAccountBusy = isAccountBusy,
-            onUpdateContact = { phone, email -> sessionViewModel.updateAccountContact(phone, email) },
+            onUpdatePhone = { phone -> sessionViewModel.updateAccountPhone(phone) },
             onSubmitFeedback = { cat, sub, msg, onDone ->
               sessionViewModel.submitUserFeedback(cat, sub, msg, onDone)
             },
@@ -284,11 +278,10 @@ fun RkNormalUserContent(
   remotePolicy: RemotePolicySnapshot = RemotePolicySnapshot(sessionAuthorized = true),
   broadcasts: List<BroadcastMessage> = emptyList(),
   userProfile: UserRecord? = null,
-  googleEmail: String = "",
   myFeedbackState: UiState<List<FeedbackRecord>> = UiState.Success(emptyList()),
   accountFeedbackMessage: String? = null,
   isAccountBusy: Boolean = false,
-  onUpdateContact: (String, String) -> Unit = { _, _ -> },
+  onUpdatePhone: (String) -> Unit = {},
   onSubmitFeedback: (FeedbackCategory, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
   onDeleteFeedback: (String) -> Unit = {},
   onClearAccountFeedback: () -> Unit = {},
@@ -532,7 +525,6 @@ fun RkNormalUserContent(
             AppTab.ACCOUNT ->
               AccountSettingsScreen(
                 userProfile = userProfile,
-                googleEmail = googleEmail,
                 dailyStats = dailyStats,
                 routeState = routeState,
                 filterConfig = filterConfig,
@@ -540,7 +532,7 @@ fun RkNormalUserContent(
                 broadcasts = broadcasts,
                 myFeedbackState = myFeedbackState,
                 isAccountBusy = isAccountBusy,
-                onUpdateContact = onUpdateContact,
+                onUpdatePhone = onUpdatePhone,
                 onToggleSoundAlert = { viewModel.setSoundAlertEnabled(it) },
                 onToggleTripCompletionLock = { viewModel.setTripCompletionLockEnabled(it) },
                 onToggleStopOnDailyTarget = { viewModel.setStopOnDailyTarget(it) },

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.Button
@@ -75,7 +73,6 @@ fun UserLoginScreen(
   state: LoginUiState,
   connectedGoogleEmail: String?,
   onPhoneChanged: (String) -> Unit,
-  onEmailChanged: (String) -> Unit,
   onOtpChanged: (String) -> Unit,
   onGoogleSignInSuccess: () -> Unit,
   onGoogleSignInError: (String) -> Unit,
@@ -140,7 +137,7 @@ fun UserLoginScreen(
             color = CyberCyan,
           )
 
-          // 1. Phone Number FIRST at top (optional if Email is entered)
+          // 1. Phone Number ONLY
           OutlinedTextField(
             value = state.phone,
             onValueChange = onPhoneChanged,
@@ -156,38 +153,6 @@ fun UserLoginScreen(
               ),
             colors = loginFieldColors(),
             modifier = Modifier.fillMaxWidth().testTag("login_phone_input"),
-          )
-
-          Row(
-            modifier = Modifier.fillMaxWidth().testTag("login_or_divider"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Box(modifier = Modifier.weight(1f).height(1.dp).background(TerminalDivider))
-            Text(
-              text = "OR",
-              style = MaterialTheme.typography.labelSmall,
-              color = CyberCyan,
-            )
-            Box(modifier = Modifier.weight(1f).height(1.dp).background(TerminalDivider))
-          }
-
-          // 2. Email Address SECOND (optional if Phone is entered)
-          OutlinedTextField(
-            value = state.email,
-            onValueChange = onEmailChanged,
-            label = { Text("Email Address", style = MaterialTheme.typography.labelMedium) },
-            leadingIcon = {
-              Icon(imageVector = Icons.Filled.Email, contentDescription = null, tint = CyberCyan)
-            },
-            singleLine = true,
-            keyboardOptions =
-              KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next,
-              ),
-            colors = loginFieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag("login_email_input"),
           )
 
           if (connectedGoogleEmail.isNullOrBlank()) {
@@ -217,7 +182,7 @@ fun UserLoginScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = "Google verified: $connectedGoogleEmail",
+                  text = "Account verified",
                   style = MaterialTheme.typography.labelMedium,
                   color = TextPrimary,
                 )

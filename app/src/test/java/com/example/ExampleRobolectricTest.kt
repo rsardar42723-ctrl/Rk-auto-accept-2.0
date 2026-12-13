@@ -20,6 +20,7 @@ import com.example.model.PlatformType
 import com.example.ui.MainViewModel
 import com.example.ui.theme.RkAutoAcceptTheme
 import com.example.util.ConnectivityMonitor
+import com.example.util.CrashDiagnostics
 import com.example.util.PermissionChecker
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -101,11 +102,12 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("user_login_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("login_or_divider").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_or_divider").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("login_email_input").assertDoesNotExist()
     composeTestRule.onNodeWithTag("login_phone_input").performScrollTo().performTextInput("9876543210")
     composeTestRule.onNodeWithTag("btn_send_otp").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    // Should prompt for Google Sign-In, NOT require Email address when Phone Number is provided
+    // Should prompt for Google Sign-In with Phone Number provided
     composeTestRule.onNodeWithTag("login_error_text").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Please sign in with Google above first to verify your account.").assertIsDisplayed()
     composeTestRule.onNodeWithTag("btn_google_sign_in").performScrollTo().assertIsDisplayed()
@@ -259,6 +261,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("account_settings_screen")
       .performScrollToNode(hasTestTag("account_settings_card"))
     composeTestRule.onNodeWithTag("switch_sound_alert").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("btn_view_diagnostics").performScrollTo().assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("account_settings_screen")
       .performScrollToNode(hasTestTag("account_feedback_card"))
@@ -273,5 +276,19 @@ class ExampleRobolectricTest {
       .performScrollToNode(hasTestTag("account_management_card"))
     composeTestRule.onNodeWithTag("btn_account_logout").assertIsDisplayed()
     composeTestRule.onNodeWithTag("btn_account_delete_account").assertIsDisplayed()
+  }
+
+  @Test
+  fun `crash diagnostics records and clears fatal crash summaries safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    CrashDiagnostics.clear(context)
+    assertEquals(null, CrashDiagnostics.getLastCrashSummary(context))
+
+    CrashDiagnostics.recordCrash(context, "main", IllegalStateException("Test startup failure"))
+    val saved = CrashDiagnostics.getLastCrashSummary(context)
+    assertTrue(saved != null && saved.contains("IllegalStateException") && saved.contains("Test startup failure"))
+
+    CrashDiagnostics.clear(context)
+    assertEquals(null, CrashDiagnostics.getLastCrashSummary(context))
   }
 }
