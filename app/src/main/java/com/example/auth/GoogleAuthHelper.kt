@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +50,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -55,13 +59,37 @@ import kotlinx.coroutines.withContext
 
 object GoogleAuthHelper {
 
-  private fun Context.findActivity(): Activity? {
-    var current: Context? = this
-    while (current is ContextWrapper) {
-      if (current is Activity) return current
-      current = current.baseContext
+  private tailrec fun Context?.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
+
+  @Suppress("DEPRECATION")
+  private fun getSigningSha1(context: Context): String {
+    return try {
+      val pm = context.packageManager
+      val pkg = context.packageName
+      val sigBytes =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+          val signingInfo = info.signingInfo
+          val certs =
+            if (signingInfo?.hasMultipleSigners() == true) {
+              signingInfo.apkContentsSigners
+            } else {
+              signingInfo?.signingCertificateHistory
+            }
+          certs?.firstOrNull()?.toByteArray()
+        } else {
+          val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+          info.signatures?.firstOrNull()?.toByteArray()
+        } ?: return "unknown"
+      val digest = MessageDigest.getInstance("SHA-1").digest(sigBytes)
+      digest.joinToString(":") { byte -> "%02X".format(byte) }
+    } catch (_: Exception) {
+      "unknown"
     }
-    return null
   }
 
   @SuppressLint("DiscouragedApi")
@@ -86,6 +114,11 @@ object GoogleAuthHelper {
       onAuthSuccess()
       return
     }
+    val activity = context.findActivity()
+    if (activity == null) {
+      onUnauthenticated()
+      return
+    }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId.isEmpty()) {
       onUnauthenticated()
@@ -103,7 +136,7 @@ object GoogleAuthHelper {
         .build()
     scope.launch {
       try {
-        val cred = credentialManager.getCredential(context, request).credential
+        val cred = credentialManager.getCredential(activity, request).credential
         if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
           val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
           Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -111,6 +144,8 @@ object GoogleAuthHelper {
         } else {
           onUnauthenticated()
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (_: Exception) {
         onUnauthenticated()
       }
@@ -150,6 +185,10 @@ object GoogleAuthHelper {
       } catch (e: GetCredentialCancellationException) {
         Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
         onAuthCancelled()
+        val detail = e.message?.takeIf { it.isNotBlank() } ?: "cancelled or rejected"
+        onAuthError("Google Sign-In failed ($detail). APK SHA-1: ${getSigningSha1(context)}")
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: NoCredentialException) {
         Log.w("Auth", "No Google credential available: ${e.message}", e)
         onAuthError("No Google account found on this device. Add a Google account in Settings.")
@@ -158,7 +197,8 @@ object GoogleAuthHelper {
         onAuthError("Google Play Services sign-in is unavailable on this device.")
       } catch (e: Exception) {
         Log.e("Auth", "Google Sign-In failed", e)
-        onAuthError(e.localizedMessage ?: "Sign in failed")
+        val msg = e.localizedMessage ?: "Sign in failed"
+        onAuthError("$msg (APK SHA-1: ${getSigningSha1(context)})")
       }
     }
   }
