@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -76,12 +79,13 @@ fun UserLoginScreen(
   onOtpChanged: (String) -> Unit,
   onGoogleSignInSuccess: () -> Unit,
   onGoogleSignInError: (String) -> Unit,
-  onSendOtp: () -> Unit,
+  onSendOtp: (Activity) -> Unit,
   onVerifyOtp: () -> Unit,
   onOpenAdminPortal: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
+  val context = LocalContext.current
   var secretTapCount by remember { mutableIntStateOf(0) }
   var lastTapAtMs by remember { mutableLongStateOf(0L) }
 
@@ -191,7 +195,11 @@ fun UserLoginScreen(
           }
 
           OutlinedButton(
-            onClick = onSendOtp,
+            onClick = {
+              var ctx: android.content.Context? = context
+              while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+              (ctx as? Activity)?.let { onSendOtp(it) }
+            },
             enabled = !state.isBusy,
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
@@ -238,7 +246,7 @@ fun UserLoginScreen(
             singleLine = true,
             keyboardOptions =
               KeyboardOptions(
-                keyboardType = KeyboardType.Text,
+                keyboardType = KeyboardType.Number,
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
                 imeAction = ImeAction.Done,
