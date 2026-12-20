@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.app.Activity
-import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -12,31 +10,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,11 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.auth.GoogleSignInButton
 import com.example.ui.LoginUiState
@@ -64,28 +48,18 @@ import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonGreenBorder
 import com.example.ui.theme.NeonGreenDim
 import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianCardElevated
-import com.example.ui.theme.ObsidianVoid
-import com.example.ui.theme.TerminalDivider
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 @Composable
 fun UserLoginScreen(
   state: LoginUiState,
   connectedGoogleEmail: String?,
-  onPhoneChanged: (String) -> Unit,
-  onOtpChanged: (String) -> Unit,
   onGoogleSignInSuccess: () -> Unit,
   onGoogleSignInError: (String) -> Unit,
-  onSendOtp: (Activity) -> Unit,
-  onVerifyOtp: () -> Unit,
   onOpenAdminPortal: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
-  val context = LocalContext.current
   var secretTapCount by remember { mutableIntStateOf(0) }
   var lastTapAtMs by remember { mutableLongStateOf(0L) }
 
@@ -98,32 +72,30 @@ fun UserLoginScreen(
       verticalArrangement = Arrangement.spacedBy(16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-          text = "RK AUTO ACCEPT 2.0",
-          style =
-            MaterialTheme.typography.displaySmall.copy(
-              brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
-              shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
-            ),
-          modifier =
-            Modifier
-              .pointerInput(Unit) {
-                detectTapGestures(
-                  onTap = {
-                    val now = System.currentTimeMillis()
-                    secretTapCount = if (now - lastTapAtMs <= 1500L) secretTapCount + 1 else 1
-                    lastTapAtMs = now
-                    if (secretTapCount >= 5) {
-                      secretTapCount = 0
-                      onOpenAdminPortal()
-                    }
-                  },
-                )
-              }
-              .testTag("login_brand_title"),
-        )
-      }
+      Text(
+        text = "RK AUTO ACCEPT 2.0",
+        style =
+          MaterialTheme.typography.displaySmall.copy(
+            brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
+            shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
+          ),
+        modifier =
+          Modifier
+            .pointerInput(Unit) {
+              detectTapGestures(
+                onTap = {
+                  val now = System.currentTimeMillis()
+                  secretTapCount = if (now - lastTapAtMs <= 1500L) secretTapCount + 1 else 1
+                  lastTapAtMs = now
+                  if (secretTapCount >= 5) {
+                    secretTapCount = 0
+                    onOpenAdminPortal()
+                  }
+                },
+              )
+            }
+            .testTag("login_brand_title"),
+      )
 
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -141,23 +113,20 @@ fun UserLoginScreen(
             color = CyberCyan,
           )
 
-          // 1. Phone Number ONLY
-          OutlinedTextField(
-            value = state.phone,
-            onValueChange = onPhoneChanged,
-            label = { Text("Phone Number", style = MaterialTheme.typography.labelMedium) },
-            leadingIcon = {
-              Icon(imageVector = Icons.Filled.Phone, contentDescription = null, tint = NeonGreen)
-            },
-            singleLine = true,
-            keyboardOptions =
-              KeyboardOptions(
-                keyboardType = KeyboardType.Phone,
-                imeAction = ImeAction.Next,
-              ),
-            colors = loginFieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag("login_phone_input"),
-          )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Filled.Email,
+              contentDescription = null,
+              tint = NeonGreen,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Sign in with your email to enter the app.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextPrimary,
+            )
+          }
 
           if (connectedGoogleEmail.isNullOrBlank()) {
             GoogleSignInButton(
@@ -186,7 +155,7 @@ fun UserLoginScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = "Account verified",
+                  text = "Email verified: $connectedGoogleEmail",
                   style = MaterialTheme.typography.labelMedium,
                   color = TextPrimary,
                 )
@@ -194,67 +163,25 @@ fun UserLoginScreen(
             }
           }
 
-          OutlinedButton(
-            onClick = {
-              var ctx: android.content.Context? = context
-              while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
-              (ctx as? Activity)?.let { onSendOtp(it) }
-            },
-            enabled = !state.isBusy,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_send_otp"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.Send,
-              contentDescription = null,
-              tint = CyberCyan,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = if (state.otpSent) "RESEND OTP CODE" else "SEND OTP CODE",
-              style = MaterialTheme.typography.titleSmall,
-              color = CyberCyan,
-            )
-          }
-
-          AnimatedVisibility(visible = !state.issuedOtpNotice.isNullOrBlank()) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = ObsidianCardElevated,
-              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f)),
-              modifier = Modifier.fillMaxWidth().testTag("login_otp_notice_banner"),
+          if (state.isBusy) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.fillMaxWidth(),
             ) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = NeonGreen,
+                strokeWidth = 2.dp,
+              )
+              Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = state.issuedOtpNotice.orEmpty(),
+                text = "Entering app...",
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberCyan,
-                modifier = Modifier.padding(12.dp),
+                color = TextPrimary,
               )
             }
           }
-
-          // 3. OTP Input (FULL standard alphanumeric keyboard, NEVER numeric-only)
-          OutlinedTextField(
-            value = state.otpCode,
-            onValueChange = onOtpChanged,
-            label = { Text("OTP", style = MaterialTheme.typography.labelMedium) },
-            leadingIcon = {
-              Icon(imageVector = Icons.Filled.Key, contentDescription = null, tint = NeonGreen)
-            },
-            singleLine = true,
-            keyboardOptions =
-              KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Done,
-              ),
-            keyboardActions = KeyboardActions(onDone = { onVerifyOtp() }),
-            colors = loginFieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag("login_otp_input"),
-          )
 
           AnimatedVisibility(visible = !state.errorMessage.isNullOrBlank()) {
             Surface(
@@ -271,42 +198,8 @@ fun UserLoginScreen(
               )
             }
           }
-
-          Button(
-            onClick = onVerifyOtp,
-            enabled = !state.isBusy,
-            shape = RoundedCornerShape(12.dp),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = NeonGreen,
-                contentColor = ObsidianVoid,
-              ),
-            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("btn_verify_otp"),
-          ) {
-            if (state.isBusy) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                color = ObsidianVoid,
-                strokeWidth = 2.dp,
-              )
-            } else {
-              Text("VERIFY & ENTER APP", style = MaterialTheme.typography.titleSmall)
-            }
-          }
         }
       }
     }
   }
 }
-
-@Composable
-private fun loginFieldColors() =
-  OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = NeonGreen,
-    unfocusedBorderColor = TerminalDivider,
-    focusedLabelColor = NeonGreen,
-    unfocusedLabelColor = TextSecondary,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    cursorColor = NeonGreen,
-  )

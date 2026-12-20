@@ -345,13 +345,16 @@ class FirebaseSyncRepository(
   }
 
 
-  suspend fun markOtpVerified(phone: String): Result<Unit> {
+  // Email-only login profile upsert. Creates users/{uid} on first Google
+  // (email) sign-in; on later logins refreshes email/verified flags without
+  // touching phone or blocked status.
+  suspend fun ensureEmailUserProfile(): Result<Unit> {
     var path = "users"
     return try {
       val firestore = requireDb()
       val uid = requireUserId()
-      val cleanPhone = phone.trim().take(24)
       val email = auth?.currentUser?.email?.trim().orEmpty().take(120)
+      require(email.length >= 3 && email.contains("@")) { "Email address missing from Google sign-in." }
       val userRef = firestore.collection("users").document(uid)
       path = userRef.path
       val existingUser = userRef.get().await()
@@ -359,7 +362,7 @@ class FirebaseSyncRepository(
         userRef.set(
           mapOf(
             "userId" to uid,
-            "phone" to cleanPhone,
+            "phone" to "",
             "email" to email,
             "otpVerified" to true,
             "blocked" to false,
@@ -371,7 +374,6 @@ class FirebaseSyncRepository(
       } else {
         userRef.update(
           mapOf(
-            "phone" to cleanPhone,
             "email" to email,
             "otpVerified" to true,
             "lastActiveOnline" to true,

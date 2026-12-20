@@ -195,7 +195,7 @@ fun RkAutoAcceptApp() {
         }
       }
 
-      // 5. Open Self-Signup / User Login Gate (Phone Number + Alphanumeric OTP)
+      // 5. Email-only User Login Gate (Sign in with Google)
       currentUser == null ||
         (userProfileUi as? UiState.Success)?.data == null ||
         !((userProfileUi as? UiState.Success)?.data?.otpVerified ?: false) -> {
@@ -211,12 +211,8 @@ fun RkAutoAcceptApp() {
         UserLoginScreen(
           state = loginState.copy(errorMessage = effectiveLoginError),
           connectedGoogleEmail = currentUser?.email,
-          onPhoneChanged = { sessionViewModel.onPhoneChanged(it) },
-          onOtpChanged = { sessionViewModel.onOtpChanged(it) },
           onGoogleSignInSuccess = { sessionViewModel.onGoogleSignInSuccess() },
           onGoogleSignInError = { msg -> sessionViewModel.onGoogleSignInError(msg) },
-          onSendOtp = { activity -> sessionViewModel.sendVerificationOtp(activity) },
-          onVerifyOtp = { sessionViewModel.verifyOtpAndSignIn() },
           onOpenAdminPortal = { sessionViewModel.openAdminPortal() },
         )
       }
@@ -242,7 +238,7 @@ fun RkAutoAcceptApp() {
         )
       }
 
-      // 8. Authenticated, OTP-Verified, Non-Blocked Normal User Experience
+      // 8. Authenticated, Email-Verified, Non-Blocked Normal User Experience
       else -> {
         val uid = currentUser!!.uid
         val broadcasts = (broadcastsUi as? UiState.Success<List<BroadcastMessage>>)?.data.orEmpty()
