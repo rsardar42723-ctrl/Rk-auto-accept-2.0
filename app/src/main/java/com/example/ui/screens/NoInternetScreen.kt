@@ -91,12 +91,7 @@ fun NoInternetScreen(
           textAlign = TextAlign.Center,
         )
 
-        Text(
-          text = "Turn on Mobile Data or Wi-Fi.",
-          style = MaterialTheme.typography.bodyLarge,
-          color = TextSecondary,
-          textAlign = TextAlign.Center,
-        )
+
 
         Spacer(modifier = Modifier.height(4.dp))
 

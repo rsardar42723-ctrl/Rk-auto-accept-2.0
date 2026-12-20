@@ -163,11 +163,7 @@ fun AdminDashboardScreen(
                 fontWeight = FontWeight.Bold,
                 color = CyberCyan,
               )
-              Text(
-                text = adminEmail.ifBlank { "Verified Admin" },
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-              )
+
             }
           }
 

@@ -653,13 +653,7 @@ fun PlatformModuleRow(
             )
           }
         }
-        Text(
-          text = statusText,
-          style = MaterialTheme.typography.bodyMedium,
-          color = if (enabled) NeonGreen.copy(alpha = 0.85f) else TextMuted,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+
       }
 
       Spacer(modifier = Modifier.width(8.dp))
@@ -716,9 +710,6 @@ fun CyberSectionHeader(
             ),
           color = TextPrimary,
         )
-        if (subtitle != null) {
-          Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMuted)
-        }
       }
     }
     if (trailingBadge != null) {

@@ -620,19 +620,7 @@ private fun DarkRouteMapCanvasCard(
         )
       }
 
-      Surface(
-        modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = ObsidianVoid.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, TerminalDivider),
-      ) {
-        Text(
-          text = "Zoom ${zoom}x",
-          style = MaterialTheme.typography.labelSmall,
-          color = TextMuted,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-      }
+
     }
   }
 }

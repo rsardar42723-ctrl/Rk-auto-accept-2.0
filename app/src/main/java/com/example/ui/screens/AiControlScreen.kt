@@ -119,11 +119,7 @@ fun AiControlScreen(
                 shadow = Shadow(color = CyberCyan.copy(alpha = 0.4f), blurRadius = 12f),
               ),
           )
-          Text(
-            text = "RK COMMAND ASSISTANT • BANGLA / BANGLISH / ENGLISH",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-          )
+
         }
 
         val badgeColor = if (aiApiConfigured) NeonGreen else SignalAmber
@@ -203,11 +199,7 @@ fun AiControlScreen(
                 style = MaterialTheme.typography.titleSmall,
                 color = TextPrimary,
               )
-              Text(
-                text = voiceState.status.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = voiceAccent,
-              )
+
             }
             Switch(
               checked = voiceState.enabled,
@@ -224,12 +216,7 @@ fun AiControlScreen(
             )
           }
 
-          Text(
-            text =
-              "Smooth baat karne ke liye 'TALK TO RK' dabao (bina mic ON/OFF beep ke). Hands-free 'RK' switch optional hai.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-          )
+
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -348,51 +335,6 @@ fun AiControlScreen(
     }
 
     item {
-      val noticeColor = if (aiApiConfigured) CyberCyan else SignalAmber
-      Surface(
-        modifier = Modifier.fillMaxWidth().testTag("ai_api_notice"),
-        shape = RoundedCornerShape(14.dp),
-        color = noticeColor.copy(alpha = 0.11f),
-        border = BorderStroke(1.dp, noticeColor.copy(alpha = 0.45f)),
-      ) {
-        Row(
-          modifier = Modifier.padding(14.dp),
-          verticalAlignment = Alignment.Top,
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Info,
-            contentDescription = "Gemini API configuration status",
-            tint = noticeColor,
-            modifier = Modifier.size(20.dp),
-          )
-          Spacer(modifier = Modifier.width(10.dp))
-          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              text =
-                if (aiApiConfigured) {
-                  "Live Gemini API Active"
-                } else {
-                  "Add GEMINI_API_KEY in AI Studio Secrets"
-                },
-              style = MaterialTheme.typography.titleSmall,
-              color = noticeColor,
-            )
-            Text(
-              text =
-                if (aiApiConfigured) {
-                  "RK executes live changes across Uber, Porter, Rapido, Yatri Sathi, Ola, Filters & GPS via Gemini API."
-                } else {
-                  "Set GEMINI_API_KEY in the AI Studio Secrets panel and rebuild so RK can run live AI commands."
-                },
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextSecondary,
-            )
-          }
-        }
-      }
-    }
-
-    item {
       Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -427,16 +369,7 @@ fun AiControlScreen(
               style = MaterialTheme.typography.titleMedium,
               color = TextPrimary,
             )
-            Text(
-              text =
-                when {
-                  !aiEnabled -> "RK turned OFF by driver"
-                  aiApiConfigured -> "RK active • Connected via Gemini API"
-                  else -> "Waiting for GEMINI_API_KEY in Secrets"
-                },
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextMuted,
-            )
+
           }
           Switch(
             checked = aiEnabled,
@@ -456,42 +389,12 @@ fun AiControlScreen(
     }
 
     item {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          text = "SAMPLE COMMANDS",
-          style = MaterialTheme.typography.labelSmall,
-          color = TextMuted,
-        )
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          samplePrompts.forEach { sample ->
-            AssistChip(
-              onClick = {
-                promptText = sample
-                if (aiEnabled) onSendCommand(sample)
-              },
-              label = { Text(sample, style = MaterialTheme.typography.labelSmall) },
-              colors =
-                AssistChipDefaults.assistChipColors(
-                  containerColor = ObsidianCardElevated,
-                  labelColor = CyberCyan,
-                ),
-              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.35f)),
-            )
-          }
-        }
-      }
-    }
-
-    item {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
           value = promptText,
           onValueChange = { promptText = it },
           enabled = aiEnabled,
-          label = { Text("Ask RK (e.g. Uber ON, min ₹120)") },
+          label = { Text("Ask RK") },
           singleLine = false,
           maxLines = 3,
           colors =
@@ -554,16 +457,7 @@ fun AiControlScreen(
                 style = MaterialTheme.typography.titleSmall,
                 color = TextSecondary,
               )
-              Text(
-                text =
-                  if (aiEnabled) {
-                    "Send a command above or say 'RK' to manage Uber, Porter, Filters, and GPS Tracking."
-                  } else {
-                    "RK AI Assistant is currently turned OFF."
-                  },
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-              )
+
             }
             AiControlUiState.Loading -> {
               Row(

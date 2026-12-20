@@ -113,21 +113,6 @@ fun UserLoginScreen(
             color = CyberCyan,
           )
 
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Filled.Email,
-              contentDescription = null,
-              tint = NeonGreen,
-              modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "Sign in with your email to enter the app.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = TextPrimary,
-            )
-          }
-
           if (connectedGoogleEmail.isNullOrBlank()) {
             GoogleSignInButton(
               label = "Sign in with Google",

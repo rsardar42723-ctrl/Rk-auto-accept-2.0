@@ -166,42 +166,7 @@ fun DashboardScreen(
         )
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.testTag("version_badge"),
-          ) {
-            Box(
-              modifier =
-                Modifier.matchParentSize()
-                  .blur(8.dp)
-                  .background(
-                    brush =
-                      Brush.horizontalGradient(
-                        colors =
-                          listOf(
-                            CyberCyan.copy(alpha = 0.42f),
-                            NeonGreen.copy(alpha = 0.34f),
-                          ),
-                      ),
-                    shape = RoundedCornerShape(10.dp),
-                  ),
-            )
-            Surface(
-              shape = RoundedCornerShape(9.dp),
-              color = ObsidianCardElevated.copy(alpha = 0.44f),
-              border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.38f)),
-            ) {
-              Text(
-                text = "v2.0",
-                style =
-                  MaterialTheme.typography.labelMedium.copy(
-                    shadow = Shadow(color = CyberCyan.copy(alpha = 0.8f), blurRadius = 22f),
-                  ),
-                color = CyberCyan.copy(alpha = 0.90f),
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-              )
-            }
-          }
+
 
           IconButton(
             onClick = onSignOut,

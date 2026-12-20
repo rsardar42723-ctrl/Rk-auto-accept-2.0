@@ -99,56 +99,6 @@ import com.example.util.PermissionStatusSnapshot
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private data class HelpTopic(
-  val id: String,
-  val title: String,
-  val steps: List<String>,
-)
-
-private val DRIVER_HELP_TOPICS =
-  listOf(
-    HelpTopic(
-      id = "permissions",
-      title = "Permissions Setup",
-      steps =
-        listOf(
-          "1. Accessibility Service: Required to scan offer cards and tap Accept.",
-          "2. Display Over Other Apps: Required for status & trip-lock badge.",
-          "3. Location Access: Required only when GPS Route Tracking is ON.",
-        ),
-    ),
-    HelpTopic(
-      id = "platforms",
-      title = "Supported Driver Apps",
-      steps =
-        listOf(
-          "1. Porter Partner",
-          "2. Rapido Captain",
-          "3. Yatri Sathi",
-        ),
-    ),
-    HelpTopic(
-      id = "filters",
-      title = "Ride Filter Rules",
-      steps =
-        listOf(
-          "1. Min Fare sets the lowest ride amount accepted automatically.",
-          "2. Max Pickup and Max Trip cap pickup and trip distances.",
-          "3. Min Earning/km filters out low-rate trips.",
-        ),
-    ),
-    HelpTopic(
-      id = "account",
-      title = "Account & OTP",
-      steps =
-        listOf(
-          "1. Update your Phone Number anytime under My Profile.",
-          "2. Support tickets show Admin replies live inside Feedback.",
-          "3. Delete Account removes your cloud profile and signs out.",
-        ),
-    ),
-  )
-
 @Composable
 fun AccountSettingsScreen(
   userProfile: UserRecord?,
@@ -453,11 +403,7 @@ fun AccountSettingsScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              Text(
-                text = memberSince,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-              )
+
             }
             OutlinedButton(
               onClick = {
@@ -777,61 +723,6 @@ fun AccountSettingsScreen(
     }
 
     // 5. Help & Guide Card
-    item {
-      Card(
-        modifier = Modifier.fillMaxWidth().testTag("account_help_card"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-        border = BorderStroke(1.dp, TerminalDivider),
-      ) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          SectionTitleRow(Icons.AutoMirrored.Filled.HelpOutline, "HELP & GUIDE", CyberCyan)
-
-          DRIVER_HELP_TOPICS.forEach { topic ->
-            val expanded = expandedHelpId == topic.id
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = ObsidianCardElevated,
-              border = BorderStroke(1.dp, if (expanded) CyberCyan.copy(alpha = 0.5f) else TerminalDivider),
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .clickable { expandedHelpId = if (expanded) null else topic.id }
-                  .testTag("help_topic_${topic.id}"),
-            ) {
-              Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(text = topic.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                  Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = topic.title,
-                    tint = CyberCyan,
-                  )
-                }
-                AnimatedVisibility(visible = expanded) {
-                  Column(
-                    modifier = Modifier.padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                  ) {
-                    topic.steps.forEach { step ->
-                      Text(text = step, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
     // 6. Account Management Card (Log Out + Delete Account)
     item {
       Card(
