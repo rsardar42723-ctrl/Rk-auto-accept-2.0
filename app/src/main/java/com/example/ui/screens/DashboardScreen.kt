@@ -154,7 +154,7 @@ fun DashboardScreen(
     item {
       Box(modifier = Modifier.fillMaxWidth()) {
         BrandHeader(
-          onSecretTap = onOpenAdminPortal,
+          onSecretTap = {}, // Dashboard logo tap does nothing; 5-tap admin is login page only.
           logoSize = 64.dp,
           modifier = Modifier.align(Alignment.TopCenter),
         )
