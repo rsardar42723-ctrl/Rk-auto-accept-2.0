@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.content.Context
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModel
@@ -23,10 +24,14 @@ import com.example.notify.NotificationHelper
 import com.example.service.AutomationForegroundService
 import com.example.service.RouteTrackingForegroundService
 import com.example.util.ConnectivityMonitor
-import com.example.util.SecurityHashUtil
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -43,6 +48,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.util.concurrent.TimeUnit
 
 data class LoginUiState(
   val phone: String = "",
@@ -84,6 +91,10 @@ class SessionViewModel(
 
   private val _currentUser = MutableStateFlow<FirebaseUser?>(auth?.currentUser)
   val currentUser: StateFlow<FirebaseUser?> = _currentUser.asStateFlow()
+
+  private var phoneVerificationId: String? = null
+  private var phoneResendToken: PhoneAuthProvider.ForceResendingToken? = null
+  private var pendingSmsPhone: String = ""
 
   private val _loginState = MutableStateFlow(LoginUiState())
   val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
@@ -273,61 +284,115 @@ class SessionViewModel(
     }
   }
 
-  fun sendVerificationOtp() {
+  private fun normalizePhone(raw: String): String? {
+    val cleaned = raw.trim().replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+    if (cleaned.startsWith("+")) {
+      val digits = cleaned.drop(1)
+      return if (digits.length in 8..15 && digits.all { it.isDigit() }) "+$digits" else null
+    }
+    val digits = cleaned.filter { it.isDigit() }
+    return when {
+      digits.length == 10 -> "+91$digits"
+      digits.length == 12 && digits.startsWith("91") -> "+$digits"
+      digits.length == 11 && digits.startsWith("0") -> "+91${digits.drop(1)}"
+      else -> null
+    }
+  }
+
+  fun sendVerificationOtp(activity: Activity) {
     if (!connectivityMonitor.isOnlineNow()) {
       _loginState.value = _loginState.value.copy(errorMessage = "Internet connection required. Turn on Mobile Data or Wi-Fi.")
       return
     }
-    if (!isFirebaseReady) {
+    val firebaseAuth = auth
+    if (!isFirebaseReady || firebaseAuth == null) {
       _loginState.value = _loginState.value.copy(errorMessage = "Firebase configuration missing in APK (add google-services.json).")
       return
     }
-    val phone = _loginState.value.phone.trim()
-    if (phone.isEmpty()) {
-      _loginState.value = _loginState.value.copy(errorMessage = "Enter your Phone Number.")
+    val phone = normalizePhone(_loginState.value.phone)
+    if (phone == null) {
+      _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid 10-digit mobile number.")
       return
     }
-    if (phone.length !in 6..24) {
-      _loginState.value = _loginState.value.copy(errorMessage = "Enter a valid phone number.")
-      return
-    }
-    if (auth?.currentUser == null) {
-      _loginState.value = _loginState.value.copy(errorMessage = "Please sign in with Google above first to verify your account.")
-      return
-    }
+    pendingSmsPhone = phone
+    _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null, issuedOtpNotice = null)
+    val callbacks =
+      object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+          signInWithPhoneCredential(credential)
+        }
 
-    val generatedOtp = SecurityHashUtil.generateAlphanumericOtp(6)
-    val codeHash = SecurityHashUtil.sha256Hex(generatedOtp)
-    val expiresAtMs = System.currentTimeMillis() + 10 * 60_000L
+        override fun onVerificationFailed(e: FirebaseException) {
+          val msg = e.localizedMessage.orEmpty()
+          val friendly =
+            when {
+              msg.contains("operation-not-allowed", ignoreCase = true) ||
+                msg.contains("not enabled", ignoreCase = true) ->
+                "Phone sign-in is not enabled. In Firebase Console: Authentication > Sign-in method > Phone > Enable (Blaze billing plan required for SMS)."
+              msg.contains("invalid", ignoreCase = true) ->
+                "Invalid phone number. Check the number and try again."
+              msg.contains("quota", ignoreCase = true) ->
+                "SMS quota exceeded. Please try again later."
+              else -> msg.ifBlank { "Failed to send SMS OTP. Please try again." }
+            }
+          _loginState.value = _loginState.value.copy(isBusy = false, errorMessage = friendly)
+        }
 
-    viewModelScope.launch {
-      _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null)
-      val result =
-        syncRepository.upsertUserContactAndIssueOtp(
-          phone = phone,
-          email = "",
-          codeHash = codeHash,
-          expiresAtMs = expiresAtMs,
-        )
-      result.fold(
-        onSuccess = {
-          NotificationHelper.notifyOtpVerificationCode(appContext, generatedOtp)
+        override fun onCodeSent(
+          verificationId: String,
+          token: PhoneAuthProvider.ForceResendingToken,
+        ) {
+          phoneVerificationId = verificationId
+          phoneResendToken = token
           _loginState.value =
             _loginState.value.copy(
               isBusy = false,
               otpSent = true,
-              issuedOtpNotice = "OTP: $generatedOtp",
+              issuedOtpNotice = "SMS OTP sent to $phone. Enter the code from your SMS inbox.",
               errorMessage = null,
             )
-        },
-        onFailure = { error ->
-          _loginState.value =
-            _loginState.value.copy(
-              isBusy = false,
-              errorMessage = error.localizedMessage ?: "Failed to generate verification code.",
-            )
-        },
-      )
+        }
+      }
+    val optionsBuilder =
+      PhoneAuthOptions.newBuilder(firebaseAuth)
+        .setPhoneNumber(phone)
+        .setTimeout(60L, TimeUnit.SECONDS)
+        .setActivity(activity)
+        .setCallbacks(callbacks)
+    phoneResendToken?.let { optionsBuilder.setForceResendingToken(it) }
+    PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
+  }
+
+  private fun signInWithPhoneCredential(credential: PhoneAuthCredential) {
+    val firebaseAuth = auth ?: return
+    viewModelScope.launch {
+      _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null)
+      try {
+        firebaseAuth.signInWithCredential(credential).await()
+        _currentUser.value = firebaseAuth.currentUser
+        val phone = pendingSmsPhone.ifBlank { normalizePhone(_loginState.value.phone).orEmpty() }
+        val markResult = syncRepository.markOtpVerified(phone)
+        _loginState.value =
+          _loginState.value.copy(
+            isBusy = false,
+            otpCode = "",
+            issuedOtpNotice = null,
+            errorMessage =
+              markResult.exceptionOrNull()?.let {
+                "SMS verified, but profile sync failed: ${it.localizedMessage ?: "please reopen the app."}"
+              },
+          )
+      } catch (e: FirebaseAuthInvalidCredentialsException) {
+        _loginState.value = _loginState.value.copy(isBusy = false, errorMessage = "Invalid OTP. Check the SMS code and try again.")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _loginState.value =
+          _loginState.value.copy(
+            isBusy = false,
+            errorMessage = e.localizedMessage ?: "OTP verification failed. Please try again.",
+          )
+      }
     }
   }
 
@@ -338,50 +403,13 @@ class SessionViewModel(
     }
     val state = _loginState.value
     val enteredOtp = state.otpCode.trim()
-    if (enteredOtp.isEmpty() || !state.otpSent) {
-      _loginState.value = state.copy(errorMessage = "Invalid OTP")
+    val verificationId = phoneVerificationId
+    if (enteredOtp.isEmpty() || !state.otpSent || verificationId.isNullOrBlank()) {
+      _loginState.value = state.copy(errorMessage = "First tap SEND OTP CODE, then enter the SMS code.")
       return
     }
-    if (auth?.currentUser == null) {
-      _loginState.value = state.copy(errorMessage = "Please sign in with Google first.")
-      return
-    }
-
-    viewModelScope.launch {
-      _loginState.value = _loginState.value.copy(isBusy = true, errorMessage = null)
-      val result =
-        syncRepository.verifyOtpChallenge(
-          enteredOtp = enteredOtp,
-          phone = state.phone,
-          email = "",
-        )
-      result.fold(
-        onSuccess = { valid ->
-          if (valid) {
-            _loginState.value =
-              _loginState.value.copy(
-                isBusy = false,
-                errorMessage = null,
-                otpCode = "",
-                issuedOtpNotice = null,
-              )
-          } else {
-            _loginState.value =
-              _loginState.value.copy(
-                isBusy = false,
-                errorMessage = "Invalid OTP",
-              )
-          }
-        },
-        onFailure = {
-          _loginState.value =
-            _loginState.value.copy(
-              isBusy = false,
-              errorMessage = "Invalid OTP",
-            )
-        },
-      )
-    }
+    val credential = PhoneAuthProvider.getCredential(verificationId, enteredOtp)
+    signInWithPhoneCredential(credential)
   }
 
   fun openAdminPortal() {
