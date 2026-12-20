@@ -268,7 +268,24 @@ class PlatformModulesTest {
   }
 
   @Test
-  fun `registry claims porter, rapido, and yatri packages while ignoring uber, ola, and passenger apps`() {
+  fun `ola driver detects ride offer accept button`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.OLA_DRIVER)
+    val tree = UiNodeSnapshot(children = listOf(
+      UiNodeSnapshot(text = "Mini"),
+      UiNodeSnapshot(text = "₹180"),
+      UiNodeSnapshot(text = "Pickup: 1.2 km away"),
+      UiNodeSnapshot(text = "Drop: 9.0 km"),
+      UiNodeSnapshot(text = "Accept", className = "android.widget.Button", isClickable = true, bounds = Rect(60, 1780, 1020, 1920)),
+    ))
+    val offer = handler.detectOffer(tree)
+    assertNotNull(offer)
+    assertEquals(PlatformType.OLA_DRIVER, offer!!.platform)
+    assertEquals(180.0, offer.fareInr, 0.01)
+    assertTrue(handler.findAcceptAction(tree) is AcceptActionTarget.ClickNode)
+  }
+
+  @Test
+  fun `registry claims porter, rapido, ola, and yatri packages while ignoring uber and passenger apps`() {
     assertEquals(
       PlatformType.PORTER_PARTNER,
       PlatformHandlerRegistry.forPackageName("com.theporter.android.driverapp")?.platform,
@@ -290,7 +307,7 @@ class PlatformModulesTest {
       PlatformHandlerRegistry.forPackageName("in.juspay.yatrisathipartner")?.platform,
     )
     assertNull(PlatformHandlerRegistry.forPackageName("com.ubercab.driver"))
-    assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.oladriver"))
+    assertEquals(PlatformType.OLA_DRIVER, PlatformHandlerRegistry.forPackageName("com.olacabs.oladriver")?.platform)
     assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.customer"))
     assertNull(PlatformHandlerRegistry.forPackageName("com.rapido.passenger"))
     assertNull(PlatformHandlerRegistry.forPackageName("com.whatsapp"))

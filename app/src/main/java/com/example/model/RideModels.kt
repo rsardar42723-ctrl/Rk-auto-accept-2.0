@@ -30,6 +30,16 @@ enum class PlatformType(
         "in.rapido.captain",
       ),
   ),
+  OLA_DRIVER(
+    displayName = "Ola Driver",
+    shortTag = "OLA",
+    packageNames =
+      setOf(
+        "com.olacabs.oladriver",
+        "com.olacabs.driver",
+        "in.olacabs.driver",
+      ),
+  ),
   YATRI_SATHI(
     displayName = "Yatri Sathi",
     shortTag = "YATRI",
@@ -55,6 +65,7 @@ enum class PlatformType(
       return when {
         normalized.contains("porter") && (normalized.contains("driver") || normalized.contains("partner")) ->
           PORTER_PARTNER
+        normalized.contains("olacabs") && normalized.contains("driver") -> OLA_DRIVER
         normalized.contains("rapido") &&
           (normalized.contains("rider") || normalized.contains("captain") || normalized.contains("driver")) ->
           RAPIDO_CAPTAIN

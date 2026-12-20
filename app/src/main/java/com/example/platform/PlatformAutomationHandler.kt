@@ -24,6 +24,7 @@ object PlatformHandlerRegistry {
     listOf(
       PorterPartnerHandler(),
       RapidoCaptainHandler(),
+      OlaDriverHandler(),
       YatriSathiHandler(),
     )
 
