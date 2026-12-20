@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.auth.GoogleSignInButton
+import com.example.ui.components.BrandHeader
 import com.example.ui.LoginUiState
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CyberCyan
@@ -60,42 +61,17 @@ fun UserLoginScreen(
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
-  var secretTapCount by remember { mutableIntStateOf(0) }
-  var lastTapAtMs by remember { mutableLongStateOf(0L) }
 
   Box(
-    modifier = modifier.fillMaxSize().padding(16.dp).testTag("user_login_screen"),
-    contentAlignment = Alignment.Center,
+    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp).testTag("user_login_screen"),
+    contentAlignment = Alignment.TopCenter,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().widthIn(max = 500.dp).verticalScroll(scrollState),
       verticalArrangement = Arrangement.spacedBy(16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Text(
-        text = "RK AUTO ACCEPT 2.0",
-        style =
-          MaterialTheme.typography.displaySmall.copy(
-            brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
-            shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
-          ),
-        modifier =
-          Modifier
-            .pointerInput(Unit) {
-              detectTapGestures(
-                onTap = {
-                  val now = System.currentTimeMillis()
-                  secretTapCount = if (now - lastTapAtMs <= 1500L) secretTapCount + 1 else 1
-                  lastTapAtMs = now
-                  if (secretTapCount >= 5) {
-                    secretTapCount = 0
-                    onOpenAdminPortal()
-                  }
-                },
-              )
-            }
-            .testTag("login_brand_title"),
-      )
+      BrandHeader(onSecretTap = onOpenAdminPortal, testTag = "login_brand_title")
 
       Card(
         modifier = Modifier.fillMaxWidth(),

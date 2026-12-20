@@ -54,6 +54,7 @@ import com.example.model.DailyStats
 import com.example.model.PlatformType
 import com.example.model.RideFilterConfig
 import com.example.ui.components.ActiveTripLockCard
+import com.example.ui.components.BrandHeader
 import com.example.ui.components.CyberSectionHeader
 import com.example.ui.components.DailyTargetTelemetryCard
 import com.example.ui.components.MasterPowerSwitchCard
@@ -92,6 +93,7 @@ fun DashboardScreen(
   onOpenPermissionPopup: () -> Unit,
   onResetDailyStats: () -> Unit,
   onSignOut: () -> Unit = {},
+  onOpenAdminPortal: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var showBroadcastDialog by remember { mutableStateOf(false) }
@@ -150,34 +152,21 @@ fun DashboardScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "RK AUTO ACCEPT 2.0",
-          style =
-            MaterialTheme.typography.displaySmall.copy(
-              brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
-              shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
-            ),
-          modifier = Modifier.weight(1f).testTag("brand_title"),
+      Box(modifier = Modifier.fillMaxWidth()) {
+        BrandHeader(
+          onSecretTap = onOpenAdminPortal,
+          logoSize = 64.dp,
+          modifier = Modifier.align(Alignment.TopCenter),
         )
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-
-
-          IconButton(
-            onClick = onSignOut,
-            modifier = Modifier.size(48.dp).testTag("btn_user_sign_out"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.Logout,
-              contentDescription = "Sign out",
-              tint = TextSecondary,
-            )
-          }
+        IconButton(
+          onClick = onSignOut,
+          modifier = Modifier.align(Alignment.TopEnd).size(48.dp).testTag("btn_user_sign_out"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.Logout,
+            contentDescription = "Sign out",
+            tint = TextSecondary,
+          )
         }
       }
     }

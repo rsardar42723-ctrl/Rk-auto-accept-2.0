@@ -262,12 +262,13 @@ fun RkAutoAcceptApp() {
             onClearAccountFeedback = { sessionViewModel.clearAccountFeedbackMessage() },
             onDeleteAccount = { sessionViewModel.deleteOwnAccount(credentialManager) },
             onSignOut = { sessionViewModel.signOutUser(credentialManager) },
+            onOpenAdminPortal = { sessionViewModel.openAdminPortal() },
           )
         }
       }
     }
 
-    // In-app update: auto-check on launch + visible Check Update button
+    // In-app update: silent auto-check; dialog only when a newer version exists
     UpdateCheckHost(modifier = Modifier.align(Alignment.BottomEnd))
   }
 }
@@ -287,6 +288,7 @@ fun RkNormalUserContent(
   onClearAccountFeedback: () -> Unit = {},
   onDeleteAccount: () -> Unit = {},
   onSignOut: () -> Unit = {},
+  onOpenAdminPortal: () -> Unit = {},
 ) {
   val masterEnabled by viewModel.masterEnabled.collectAsStateWithLifecycle()
   val automationStatus by viewModel.automationStatus.collectAsStateWithLifecycle()
@@ -496,6 +498,7 @@ fun RkNormalUserContent(
                 onOpenPermissionPopup = { showPermissionPopup = true },
                 onResetDailyStats = { viewModel.resetDailyStats() },
                 onSignOut = onSignOut,
+                onOpenAdminPortal = onOpenAdminPortal,
                 modifier = contentModifier,
               )
 
