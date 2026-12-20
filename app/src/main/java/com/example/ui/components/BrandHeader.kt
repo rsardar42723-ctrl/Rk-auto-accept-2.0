@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonGreen
@@ -79,8 +81,13 @@ fun BrandHeader(
     }
     Text(
       text = "RK AUTO ACCEPT",
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
       style =
         MaterialTheme.typography.displaySmall.copy(
+          fontSize = 32.sp,
+          lineHeight = 42.sp,
           brush = Brush.horizontalGradient(listOf(NeonGreen, CyberCyan)),
           shadow = Shadow(color = NeonGreen.copy(alpha = 0.4f), blurRadius = 14f),
         ),

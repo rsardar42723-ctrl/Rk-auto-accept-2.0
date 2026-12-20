@@ -63,7 +63,7 @@ fun UserLoginScreen(
   val scrollState = rememberScrollState()
 
   Box(
-    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp).testTag("user_login_screen"),
+    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 32.dp).testTag("user_login_screen"),
     contentAlignment = Alignment.TopCenter,
   ) {
     Column(
@@ -158,6 +158,37 @@ fun UserLoginScreen(
                 modifier = Modifier.padding(12.dp).testTag("login_error_text"),
               )
             }
+          }
+        }
+      }
+
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+        border = BorderStroke(1.2.dp, NeonGreenBorder.copy(alpha = 0.45f)),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(20.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            text = "GUIDELINES",
+            style = MaterialTheme.typography.titleMedium,
+            color = NeonGreen,
+          )
+          listOf(
+            "1. Sign in with your Google account.",
+            "2. Allow Accessibility permission.",
+            "3. Turn on your ride apps.",
+            "4. Keep the app running in the background.",
+            "5. Accept rides safely and follow traffic rules.",
+          ).forEach { line ->
+            Text(
+              text = line,
+              style = MaterialTheme.typography.bodyLarge,
+              color = TextPrimary,
+            )
           }
         }
       }
