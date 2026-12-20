@@ -45,7 +45,7 @@ fun BrandHeader(
   testTag: String = "brand_title",
 ) {
   var tapCount by remember { mutableIntStateOf(0) }
-  var lastTapAtMs by remember { mutableLongStateOf(0L) }
+  var firstTapAtMs by remember { mutableLongStateOf(0L) }
 
   Column(
     modifier =
@@ -53,11 +53,18 @@ fun BrandHeader(
         .pointerInput(Unit) {
           detectTapGestures(
             onTap = {
+              // Single tap does nothing. Admin gate opens ONLY after exactly
+              // 5 quick taps within a 2-second window from the first tap.
               val now = System.currentTimeMillis()
-              tapCount = if (now - lastTapAtMs <= 1500L) tapCount + 1 else 1
-              lastTapAtMs = now
+              if (tapCount == 0 || now - firstTapAtMs > 2000L) {
+                tapCount = 1
+                firstTapAtMs = now
+              } else {
+                tapCount += 1
+              }
               if (tapCount >= 5) {
                 tapCount = 0
+                firstTapAtMs = 0L
                 onSecretTap()
               }
             },
