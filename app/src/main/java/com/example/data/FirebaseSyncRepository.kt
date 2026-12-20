@@ -344,6 +344,50 @@ class FirebaseSyncRepository(
     }
   }
 
+
+  suspend fun markOtpVerified(phone: String): Result<Unit> {
+    var path = "users"
+    return try {
+      val firestore = requireDb()
+      val uid = requireUserId()
+      val cleanPhone = phone.trim().take(24)
+      val email = auth?.currentUser?.email?.trim().orEmpty().take(120)
+      val userRef = firestore.collection("users").document(uid)
+      path = userRef.path
+      val existingUser = userRef.get().await()
+      if (!existingUser.exists()) {
+        userRef.set(
+          mapOf(
+            "userId" to uid,
+            "phone" to cleanPhone,
+            "email" to email,
+            "otpVerified" to true,
+            "blocked" to false,
+            "lastActiveOnline" to true,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        ).await()
+      } else {
+        userRef.update(
+          mapOf(
+            "phone" to cleanPhone,
+            "email" to email,
+            "otpVerified" to true,
+            "lastActiveOnline" to true,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        ).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, path)
+      Result.failure(e)
+    }
+  }
+
   suspend fun resetOtpVerificationOnSignOut(): Result<Unit> {
     val firestore = db ?: return Result.success(Unit)
     val uid = auth?.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
