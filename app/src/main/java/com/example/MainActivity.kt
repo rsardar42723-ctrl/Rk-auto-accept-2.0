@@ -215,7 +215,7 @@ fun RkAutoAcceptApp() {
           onOtpChanged = { sessionViewModel.onOtpChanged(it) },
           onGoogleSignInSuccess = { sessionViewModel.onGoogleSignInSuccess() },
           onGoogleSignInError = { msg -> sessionViewModel.onGoogleSignInError(msg) },
-          onSendOtp = { sessionViewModel.sendVerificationOtp() },
+          onSendOtp = { activity -> sessionViewModel.sendVerificationOtp(activity) },
           onVerifyOtp = { sessionViewModel.verifyOtpAndSignIn() },
           onOpenAdminPortal = { sessionViewModel.openAdminPortal() },
         )
