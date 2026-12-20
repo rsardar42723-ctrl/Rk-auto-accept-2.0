@@ -89,6 +89,7 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.RkAutoAcceptTheme
 import com.example.ui.theme.TextMuted
 import com.example.util.CrashDiagnostics
+import com.example.util.UpdateCheckHost
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -265,6 +266,9 @@ fun RkAutoAcceptApp() {
         }
       }
     }
+
+    // In-app update: auto-check on launch + visible Check Update button
+    UpdateCheckHost(modifier = Modifier.align(Alignment.BottomEnd))
   }
 }
 
