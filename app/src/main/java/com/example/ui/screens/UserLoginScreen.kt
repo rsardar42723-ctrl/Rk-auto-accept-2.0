@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,7 +64,7 @@ fun UserLoginScreen(
   val scrollState = rememberScrollState()
 
   Box(
-    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 32.dp).testTag("user_login_screen"),
+    modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp).testTag("user_login_screen"),
     contentAlignment = Alignment.TopCenter,
   ) {
     Column(
@@ -72,6 +73,8 @@ fun UserLoginScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       BrandHeader(onSecretTap = onOpenAdminPortal, testTag = "login_brand_title")
+
+      Spacer(modifier = Modifier.height(20.dp))
 
       Card(
         modifier = Modifier.fillMaxWidth(),
