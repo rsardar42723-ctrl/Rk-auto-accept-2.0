@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.data.FirebaseSyncRepository
 import com.example.data.RemoteControlStateHolder
 import com.example.data.SettingsRepository
 import com.example.engine.DuplicateOfferGuard
@@ -76,9 +77,15 @@ class RideAccessibilityService : AccessibilityService() {
       return
     }
     if (!remoteControl.canRunAutoAcceptNow()) {
-      repository.setMasterEnabled(false)
-      repository.updateStatus(AutomationStatus.STANDBY, "Automation paused by access or remote feature control.")
-      AutomationForegroundService.stop(this, "Paused by remote access or feature control.")
+      val policy = remoteControl.policy.value
+      val signedIn = FirebaseSyncRepository.getAuthOrNull(applicationContext)?.currentUser != null
+      if (policy.userBlocked || policy.maintenanceMode || !policy.autoAcceptEnabled || !signedIn) {
+        repository.setMasterEnabled(false)
+        repository.updateStatus(AutomationStatus.STANDBY, "Automation paused by access or remote feature control.")
+        AutomationForegroundService.stop(this, "Paused by remote access or feature control.")
+      } else {
+        repository.updateStatus(AutomationStatus.STANDBY, "Waiting for session sync…")
+      }
       return
     }
 
@@ -144,11 +151,28 @@ class RideAccessibilityService : AccessibilityService() {
     fallbackPkg: String? = null,
   ): String? {
     if (node == null) return fallbackPkg
-    val direct = node.packageName?.toString()?.takeIf { it.isNotBlank() }
+    val direct =
+      try {
+        node.packageName?.toString()?.takeIf { it.isNotBlank() }
+      } catch (_: Throwable) {
+        null
+      }
     if (direct != null) return direct
-    if (depth < 6) {
-      for (i in 0 until node.childCount.coerceAtMost(8)) {
-        val childPkg = resolveNodePackageName(node.getChild(i), depth + 1, null)
+    if (depth < 8) {
+      val count =
+        try {
+          node.childCount.coerceAtMost(16)
+        } catch (_: Throwable) {
+          0
+        }
+      for (i in 0 until count) {
+        val child =
+          try {
+            node.getChild(i)
+          } catch (_: Throwable) {
+            null
+          }
+        val childPkg = resolveNodePackageName(child, depth + 1, null)
         if (!childPkg.isNullOrBlank()) return childPkg
       }
     }
@@ -171,28 +195,54 @@ class RideAccessibilityService : AccessibilityService() {
       }
     }
 
+    val eventPkg = event?.packageName?.toString()?.takeIf { it.isNotBlank() }
+    val eventWindowId = event?.windowId ?: -1
+
     try {
       windows.forEach { window ->
-        addIfMatches(window.root, window.id)
+        val fallbackPkg = if (window.id == eventWindowId) eventPkg else null
+        addIfMatches(window.root, window.id, fallbackPkg)
       }
     } catch (_: Throwable) {
       // Fallback below
     }
 
     safeRootNode()?.let { activeRoot ->
-      addIfMatches(activeRoot, activeRoot.windowId)
+      val activeWindowId =
+        try {
+          activeRoot.windowId
+        } catch (_: Throwable) {
+          -1
+        }
+      val fallbackPkg = if (activeWindowId == eventWindowId) eventPkg else null
+      addIfMatches(activeRoot, activeWindowId, fallbackPkg)
     }
 
     if (event != null) {
-      val eventPkg = event.packageName?.toString()
       val eventHandler = PlatformHandlerRegistry.forPackageName(eventPkg)
       if (eventHandler != null && eventHandler.platform in platforms) {
-        event.source?.let { src ->
-          var top = src
-          while (top.parent != null) {
-            top = top.parent
+        try {
+          event.source?.let { src ->
+            var top = src
+            while (true) {
+              val parent =
+                try {
+                  top.parent
+                } catch (_: Throwable) {
+                  null
+                } ?: break
+              top = parent
+            }
+            val topWindowId =
+              try {
+                top.windowId
+              } catch (_: Throwable) {
+                eventWindowId
+              }
+            addIfMatches(top, topWindowId, eventPkg)
           }
-          addIfMatches(top, top.windowId, eventPkg)
+        } catch (_: Throwable) {
+          // Ignore stale event source during rapid offer transitions
         }
       }
     }
@@ -238,7 +288,13 @@ class RideAccessibilityService : AccessibilityService() {
       // Fallback below
     }
     safeRootNode()?.let { active ->
-      addIfMatches(active, active.windowId)
+      val activeWindowId =
+        try {
+          active.windowId
+        } catch (_: Throwable) {
+          -1
+        }
+      addIfMatches(active, activeWindowId)
     }
     return matches.values.toList()
   }
@@ -357,7 +413,9 @@ class RideAccessibilityService : AccessibilityService() {
             return
           }
         }
-        is AcceptanceVerification.OfferStillActive,
+        is AcceptanceVerification.OfferStillActive -> {
+          duplicateGuard.releaseCooldown(offer)
+        }
         is AcceptanceVerification.ExpiredOrTaken,
         is AcceptanceVerification.UnknownScreen -> Unit
       }
@@ -379,7 +437,7 @@ class RideAccessibilityService : AccessibilityService() {
     offer: RideOffer,
     previousTarget: AcceptActionTarget,
   ): AcceptanceVerification {
-    val delays = listOf(550L, 750L, 950L)
+    val delays = listOf(350L, 600L, 850L)
     var lastResult: AcceptanceVerification = AcceptanceVerification.UnknownScreen("No window available")
     for ((attemptIdx, waitMs) in delays.withIndex()) {
       delay(waitMs)
@@ -395,15 +453,21 @@ class RideAccessibilityService : AccessibilityService() {
           return result
         }
         if (result is AcceptanceVerification.OfferStillActive) {
-          val refreshedTarget = handler.findAcceptAction(snapshot) ?: previousTarget
+          val rawTarget = handler.findAcceptAction(snapshot) ?: previousTarget
+          val retryTarget =
+            if (attemptIdx == 1 && rawTarget is AcceptActionTarget.SlideGesture) {
+              rawTarget.copy(durationMs = maxOf(rawTarget.durationMs, 520L))
+            } else {
+              rawTarget
+            }
           withContext(Dispatchers.Main.immediate) {
-            if (attemptIdx == 0 && refreshedTarget is AcceptActionTarget.ClickNode) {
-              val clicked = performNativeNodeClick(handler.platform, refreshedTarget)
+            if (attemptIdx == 0 && retryTarget is AcceptActionTarget.ClickNode) {
+              val clicked = performNativeNodeClick(handler.platform, retryTarget)
               if (!clicked) {
-                executeAcceptTarget(handler.platform, refreshedTarget)
+                executeAcceptTarget(handler.platform, retryTarget)
               }
             } else if (attemptIdx == 1) {
-              executeAcceptTarget(handler.platform, refreshedTarget)
+              executeAcceptTarget(handler.platform, retryTarget)
             }
           }
           break
@@ -414,6 +478,8 @@ class RideAccessibilityService : AccessibilityService() {
   }
 
   private fun executeAcceptTarget(platform: PlatformType, target: AcceptActionTarget): Boolean {
+    val maxX = (resources.displayMetrics.widthPixels - 1).coerceAtLeast(1).toFloat()
+    val maxY = (resources.displayMetrics.heightPixels - 1).coerceAtLeast(1).toFloat()
     return when (target) {
       is AcceptActionTarget.ClickNode -> {
         val validBounds =
@@ -424,10 +490,9 @@ class RideAccessibilityService : AccessibilityService() {
 
         val tappedByGesture =
           if (validBounds) {
-            performTapGesture(
-              target.bounds.exactCenterX(),
-              target.bounds.exactCenterY(),
-            )
+            val tapX = target.bounds.exactCenterX().coerceIn(1f, maxX)
+            val tapY = target.bounds.exactCenterY().coerceIn(1f, maxY)
+            performTapGesture(tapX, tapY)
           } else {
             false
           }
@@ -439,33 +504,82 @@ class RideAccessibilityService : AccessibilityService() {
         }
       }
       is AcceptActionTarget.SlideGesture -> {
-        val path =
-          Path().apply {
-            moveTo(target.startX, target.startY)
-            lineTo(target.endX, target.endY)
-          }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, target.durationMs)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        dispatchGesture(gesture, null, null)
+        try {
+          val startX = target.startX.coerceIn(1f, maxX)
+          val startY = target.startY.coerceIn(1f, maxY)
+          val endX = target.endX.coerceIn(1f, maxX)
+          val endY = target.endY.coerceIn(1f, maxY)
+          val path =
+            Path().apply {
+              moveTo(startX, startY)
+              lineTo(endX, endY)
+            }
+          val stroke = GestureDescription.StrokeDescription(path, 0L, target.durationMs.coerceAtLeast(100L))
+          val gesture = GestureDescription.Builder().addStroke(stroke).build()
+          dispatchGesture(gesture, null, null)
+        } catch (_: Throwable) {
+          false
+        }
       }
       is AcceptActionTarget.PendingDelayed -> false
     }
   }
 
   private fun performNativeNodeClick(platform: PlatformType, target: AcceptActionTarget.ClickNode): Boolean {
-    val roots = findMatchingPlatformRoots(platform)
-    val node =
-      roots.firstNotNullOfOrNull { root ->
-        findClickableNodeByBoundsOrText(root, target.bounds, target.label)
-      }
-    return node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    return try {
+      val roots = findMatchingPlatformRoots(platform)
+      val node =
+        roots.firstNotNullOfOrNull { root ->
+          findClickableNodeByBoundsOrText(root, target.bounds, target.label)
+        }
+      node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   private fun performTapGesture(x: Float, y: Float): Boolean {
-    val path = Path().apply { moveTo(x, y) }
-    val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
-    val gesture = GestureDescription.Builder().addStroke(stroke).build()
-    return dispatchGesture(gesture, null, null)
+    return try {
+      val path = Path().apply { moveTo(x, y) }
+      val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
+      val gesture = GestureDescription.Builder().addStroke(stroke).build()
+      dispatchGesture(gesture, null, null)
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun findClickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    if (node.isClickable) return node
+    var currentParent =
+      try {
+        node.parent
+      } catch (_: Throwable) {
+        null
+      }
+    repeat(4) {
+      if (currentParent != null) {
+        val parentRect = Rect()
+        try {
+          currentParent.getBoundsInScreen(parentRect)
+          val buttonSized = parentRect.isEmpty || parentRect.height() <= 460
+          if (currentParent.isClickable && buttonSized) return currentParent
+          currentParent = currentParent.parent
+        } catch (_: Throwable) {
+          return null
+        }
+      }
+    }
+    return null
+  }
+
+  private fun isMatchingAcceptLabel(label: String, targetLabel: String): Boolean {
+    if (label.equals(targetLabel, ignoreCase = true)) return true
+    val normLabel = label.lowercase()
+    val normTarget = targetLabel.lowercase()
+    val unsafe = listOf("reject", "decline", "cancel", "ignore", "skip", "dismiss", "close")
+    if (unsafe.any { normLabel.contains(it) }) return false
+    return ACCEPT_WORD_REGEX.containsMatchIn(normTarget) && ACCEPT_WORD_REGEX.containsMatchIn(normLabel)
   }
 
   private fun findClickableNodeByBoundsOrText(
@@ -473,32 +587,24 @@ class RideAccessibilityService : AccessibilityService() {
     targetBounds: Rect,
     targetLabel: String,
   ): AccessibilityNodeInfo? {
-    val rect = Rect()
-    node.getBoundsInScreen(rect)
-    val label = node.text?.toString()?.trim() ?: node.contentDescription?.toString()?.trim()
-    val boundsMatch = !targetBounds.isEmpty && rect == targetBounds
-    val labelMatch = !label.isNullOrEmpty() && label.equals(targetLabel, ignoreCase = true)
+    try {
+      val rect = Rect()
+      node.getBoundsInScreen(rect)
+      val label = node.text?.toString()?.trim() ?: node.contentDescription?.toString()?.trim()
+      val boundsMatch = !targetBounds.isEmpty && rect == targetBounds
+      val labelMatch = !label.isNullOrEmpty() && isMatchingAcceptLabel(label, targetLabel)
 
-    if (boundsMatch && node.isClickable) {
-      return node
-    }
-    if (labelMatch) {
-      if (node.isClickable) return node
-      var currentParent = node.parent
-      repeat(4) {
-        if (currentParent != null) {
-          val parentRect = Rect()
-          currentParent.getBoundsInScreen(parentRect)
-          val buttonSized = parentRect.isEmpty || parentRect.height() <= 420
-          if (currentParent.isClickable && buttonSized) return currentParent
-          currentParent = currentParent.parent
-        }
+      if (boundsMatch || labelMatch) {
+        findClickableAncestor(node)?.let { return it }
       }
-    }
-    for (i in 0 until node.childCount) {
-      val child = node.getChild(i) ?: continue
-      val match = findClickableNodeByBoundsOrText(child, targetBounds, targetLabel)
-      if (match != null) return match
+      val count = node.childCount
+      for (i in 0 until count) {
+        val child = node.getChild(i) ?: continue
+        val match = findClickableNodeByBoundsOrText(child, targetBounds, targetLabel)
+        if (match != null) return match
+      }
+    } catch (_: Throwable) {
+      return null
     }
     return null
   }
@@ -513,30 +619,51 @@ class RideAccessibilityService : AccessibilityService() {
 
   private fun captureSnapshot(node: AccessibilityNodeInfo, depth: Int): UiNodeSnapshot {
     val bounds = Rect()
-    node.getBoundsInScreen(bounds)
+    try {
+      node.getBoundsInScreen(bounds)
+    } catch (_: Throwable) {
+      // Leave empty bounds on stale node
+    }
     val children =
       if (depth < MAX_TREE_DEPTH) {
-        (0 until node.childCount).mapNotNull { idx ->
-          node.getChild(idx)?.let { child -> captureSnapshot(child, depth + 1) }
+        val count =
+          try {
+            node.childCount
+          } catch (_: Throwable) {
+            0
+          }
+        (0 until count).mapNotNull { idx ->
+          val child =
+            try {
+              node.getChild(idx)
+            } catch (_: Throwable) {
+              null
+            }
+          child?.let { captureSnapshot(it, depth + 1) }
         }
       } else {
         emptyList()
       }
 
-    return UiNodeSnapshot(
-      text = node.text?.toString(),
-      contentDescription = node.contentDescription?.toString(),
-      viewIdResourceName = node.viewIdResourceName,
-      className = node.className?.toString(),
-      isClickable = node.isClickable,
-      isEnabled = node.isEnabled,
-      bounds = bounds,
-      children = children,
-    )
+    return try {
+      UiNodeSnapshot(
+        text = node.text?.toString(),
+        contentDescription = node.contentDescription?.toString(),
+        viewIdResourceName = node.viewIdResourceName,
+        className = node.className?.toString(),
+        isClickable = node.isClickable,
+        isEnabled = node.isEnabled,
+        bounds = bounds,
+        children = children,
+      )
+    } catch (_: Throwable) {
+      UiNodeSnapshot(bounds = bounds, children = children)
+    }
   }
 
   companion object {
     private const val MAX_TREE_DEPTH = 48
     private const val TRIP_UNLOCK_GRACE_MS = 3_500L
+    private val ACCEPT_WORD_REGEX = Regex("\\baccept\\b")
   }
 }

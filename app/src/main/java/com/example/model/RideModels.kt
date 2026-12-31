@@ -17,6 +17,8 @@ enum class PlatformType(
         "com.porter.driver",
         "com.porter.partner",
         "in.porter.partner",
+        "com.theporter.partner",
+        "com.porter.pilot",
       ),
   ),
   RAPIDO_CAPTAIN(
@@ -25,9 +27,13 @@ enum class PlatformType(
     packageNames =
       setOf(
         "com.rapido.rider",
+        "com.rapido.rider.beta",
+        "in.rapido.rider",
         "com.rapido.captain",
         "com.rapido.captain.beta",
         "in.rapido.captain",
+        "com.rapido.driver",
+        "com.rapido.partner",
       ),
   ),
   OLA_DRIVER(
@@ -48,6 +54,7 @@ enum class PlatformType(
         "in.juspay.jatrisaathidriver",
         "in.juspay.jatrisaathipartner",
         "in.juspay.yatrisathipartner",
+        "in.juspay.yatrisathidriver",
         "in.juspay.nammayatripartner",
         "in.yatrisathi.driver",
         "com.yatrisathi.driver",
@@ -63,11 +70,15 @@ enum class PlatformType(
       // Fallback matching for cloned/regional driver APKs while strictly avoiding passenger apps
       if (normalized.contains("passenger") || normalized.contains("customer")) return null
       return when {
-        normalized.contains("porter") && (normalized.contains("driver") || normalized.contains("partner")) ->
+        normalized.contains("porter") &&
+          (normalized.contains("driver") || normalized.contains("partner") || normalized.contains("pilot")) ->
           PORTER_PARTNER
         normalized.contains("olacabs") && normalized.contains("driver") -> OLA_DRIVER
         normalized.contains("rapido") &&
-          (normalized.contains("rider") || normalized.contains("captain") || normalized.contains("driver")) ->
+          (normalized.contains("rider") ||
+            normalized.contains("captain") ||
+            normalized.contains("driver") ||
+            normalized.contains("partner")) ->
           RAPIDO_CAPTAIN
         (normalized.contains("jatrisaathi") ||
           normalized.contains("yatrisathi") ||

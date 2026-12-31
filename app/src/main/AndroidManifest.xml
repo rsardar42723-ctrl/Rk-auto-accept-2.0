@@ -15,16 +15,23 @@
 
     <queries>
         <package android:name="com.rapido.rider" />
+        <package android:name="com.rapido.rider.beta" />
+        <package android:name="in.rapido.rider" />
         <package android:name="com.rapido.captain" />
         <package android:name="com.rapido.captain.beta" />
         <package android:name="in.rapido.captain" />
+        <package android:name="com.rapido.driver" />
+        <package android:name="com.rapido.partner" />
         <package android:name="com.theporter.android.driverapp" />
         <package android:name="com.porter.driver" />
         <package android:name="com.porter.partner" />
         <package android:name="in.porter.partner" />
+        <package android:name="com.theporter.partner" />
+        <package android:name="com.porter.pilot" />
         <package android:name="in.juspay.jatrisaathidriver" />
         <package android:name="in.juspay.jatrisaathipartner" />
         <package android:name="in.juspay.yatrisathipartner" />
+        <package android:name="in.juspay.yatrisathidriver" />
         <package android:name="in.juspay.nammayatripartner" />
         <package android:name="in.yatrisathi.driver" />
         <package android:name="com.yatrisathi.driver" />

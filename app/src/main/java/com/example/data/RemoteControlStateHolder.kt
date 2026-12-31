@@ -27,11 +27,28 @@ class RemoteControlStateHolder private constructor(context: Context) {
   private val prefs: SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-  private val _policy = MutableStateFlow(RemotePolicySnapshot())
+  private val _policy = MutableStateFlow(loadPersistedPolicy(context.applicationContext))
   val policy: StateFlow<RemotePolicySnapshot> = _policy.asStateFlow()
 
   private val _adminSessionVerified = MutableStateFlow(false)
   val adminSessionVerified: StateFlow<Boolean> = _adminSessionVerified.asStateFlow()
+
+  private fun loadPersistedPolicy(context: Context): RemotePolicySnapshot {
+    val persistedAuthorized = prefs.getBoolean(KEY_SESSION_AUTHORIZED, false)
+    val signedIn = FirebaseSyncRepository.getAuthOrNull(context)?.currentUser != null
+    if (!persistedAuthorized || !signedIn) {
+      return RemotePolicySnapshot()
+    }
+    return RemotePolicySnapshot(
+      sessionAuthorized = true,
+      userBlocked = prefs.getBoolean(KEY_USER_BLOCKED, false),
+      maintenanceMode = prefs.getBoolean(KEY_MAINTENANCE_MODE, false),
+      maintenanceMessage = prefs.getString(KEY_MAINTENANCE_MESSAGE, "") ?: "",
+      autoAcceptEnabled = prefs.getBoolean(KEY_AUTO_ACCEPT_ENABLED, true),
+      routeTrackingEnabled = prefs.getBoolean(KEY_ROUTE_TRACKING_ENABLED, true),
+      broadcastsEnabled = prefs.getBoolean(KEY_BROADCASTS_ENABLED, true),
+    )
+  }
 
   fun updatePolicy(
     sessionAuthorized: Boolean = _policy.value.sessionAuthorized,
@@ -42,7 +59,7 @@ class RemoteControlStateHolder private constructor(context: Context) {
     routeTrackingEnabled: Boolean = _policy.value.routeTrackingEnabled,
     broadcastsEnabled: Boolean = _policy.value.broadcastsEnabled,
   ) {
-    _policy.value =
+    val updated =
       RemotePolicySnapshot(
         sessionAuthorized = sessionAuthorized,
         userBlocked = userBlocked,
@@ -52,6 +69,16 @@ class RemoteControlStateHolder private constructor(context: Context) {
         routeTrackingEnabled = routeTrackingEnabled,
         broadcastsEnabled = broadcastsEnabled,
       )
+    _policy.value = updated
+    prefs.edit()
+      .putBoolean(KEY_SESSION_AUTHORIZED, updated.sessionAuthorized)
+      .putBoolean(KEY_USER_BLOCKED, updated.userBlocked)
+      .putBoolean(KEY_MAINTENANCE_MODE, updated.maintenanceMode)
+      .putString(KEY_MAINTENANCE_MESSAGE, updated.maintenanceMessage)
+      .putBoolean(KEY_AUTO_ACCEPT_ENABLED, updated.autoAcceptEnabled)
+      .putBoolean(KEY_ROUTE_TRACKING_ENABLED, updated.routeTrackingEnabled)
+      .putBoolean(KEY_BROADCASTS_ENABLED, updated.broadcastsEnabled)
+      .apply()
   }
 
   fun setAdminSessionVerified(verified: Boolean) {
@@ -63,6 +90,15 @@ class RemoteControlStateHolder private constructor(context: Context) {
   fun clearSession() {
     _adminSessionVerified.value = false
     _policy.value = RemotePolicySnapshot(sessionAuthorized = false)
+    prefs.edit()
+      .remove(KEY_SESSION_AUTHORIZED)
+      .remove(KEY_USER_BLOCKED)
+      .remove(KEY_MAINTENANCE_MODE)
+      .remove(KEY_MAINTENANCE_MESSAGE)
+      .remove(KEY_AUTO_ACCEPT_ENABLED)
+      .remove(KEY_ROUTE_TRACKING_ENABLED)
+      .remove(KEY_BROADCASTS_ENABLED)
+      .apply()
   }
 
   fun canRunAutoAcceptNow(): Boolean = _policy.value.canRunAutoAccept
@@ -78,6 +114,13 @@ class RemoteControlStateHolder private constructor(context: Context) {
   companion object {
     private const val PREFS_NAME = "rk_remote_policy_prefs"
     private const val KEY_LAST_BROADCAST_ID = "last_seen_broadcast_id"
+    private const val KEY_SESSION_AUTHORIZED = "session_authorized"
+    private const val KEY_USER_BLOCKED = "user_blocked"
+    private const val KEY_MAINTENANCE_MODE = "maintenance_mode"
+    private const val KEY_MAINTENANCE_MESSAGE = "maintenance_message"
+    private const val KEY_AUTO_ACCEPT_ENABLED = "auto_accept_enabled"
+    private const val KEY_ROUTE_TRACKING_ENABLED = "route_tracking_enabled"
+    private const val KEY_BROADCASTS_ENABLED = "broadcasts_enabled"
 
     @Volatile
     private var instance: RemoteControlStateHolder? = null

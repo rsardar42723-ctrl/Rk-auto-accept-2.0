@@ -350,4 +350,191 @@ class PlatformModulesTest {
       )
     assertTrue(eval.matched)
   }
+
+  @Test
+  fun `rapido handles comma fares, countdown timer button, adjacent pickup drop nodes, and icon-only fare`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
+
+    val commaAndAdjacentTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike Boost"),
+            UiNodeSnapshot(text = "₹1,250.50"),
+            UiNodeSnapshot(text = "Pickup"),
+            UiNodeSnapshot(text = "1.4 km"),
+            UiNodeSnapshot(text = "Drop"),
+            UiNodeSnapshot(text = "9.2 km"),
+            UiNodeSnapshot(
+              text = "Accept (12s)",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(80, 1800, 1000, 1940),
+            ),
+          ),
+      )
+
+    val offer = handler.detectOffer(commaAndAdjacentTree)
+    assertNotNull(offer)
+    assertEquals(1250.50, offer!!.fareInr, 0.01)
+    assertEquals(1.4, offer.pickupDistanceKm ?: 0.0, 0.01)
+    assertEquals(9.2, offer.tripDistanceKm ?: 0.0, 0.01)
+    val action = handler.findAcceptAction(commaAndAdjacentTree)
+    assertTrue(action is AcceptActionTarget.ClickNode)
+    assertEquals("Accept (12s)", (action as AcceptActionTarget.ClickNode).label)
+
+    val iconOnlyFareTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Auto"),
+            UiNodeSnapshot(text = "Earning"),
+            UiNodeSnapshot(text = "185"),
+            UiNodeSnapshot(text = "2.1 km away"),
+            UiNodeSnapshot(
+              viewIdResourceName = "com.rapido.rider:id/btn_accept",
+              isClickable = true,
+              bounds = Rect(90, 1820, 990, 1960),
+            ),
+          ),
+      )
+
+    val iconOffer = handler.detectOffer(iconOnlyFareTree)
+    assertNotNull(iconOffer)
+    assertEquals(185.0, iconOffer!!.fareInr, 0.01)
+    assertTrue(handler.findAcceptAction(iconOnlyFareTree) is AcceptActionTarget.ClickNode)
+  }
+
+  @Test
+  fun `rapido supports hindi and bengali accept labels and rejects bare reward claim screens`() {
+    val handler = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
+
+    val hindiTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike"),
+            UiNodeSnapshot(text = "₹160"),
+            UiNodeSnapshot(text = "1.2 km"),
+            UiNodeSnapshot(
+              text = "स्वीकार करें",
+              isClickable = true,
+              bounds = Rect(100, 1800, 980, 1940),
+            ),
+          ),
+      )
+    assertNotNull(handler.detectOffer(hindiTree))
+
+    val bengaliTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Auto"),
+            UiNodeSnapshot(text = "₹210"),
+            UiNodeSnapshot(text = "1.5 km"),
+            UiNodeSnapshot(
+              text = "গ্রহণ করুন",
+              isClickable = true,
+              bounds = Rect(100, 1800, 980, 1940),
+            ),
+          ),
+      )
+    assertNotNull(handler.detectOffer(bengaliTree))
+
+    val rewardBanner =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Daily Incentive"),
+            UiNodeSnapshot(text = "₹500"),
+            UiNodeSnapshot(
+              text = "Claim",
+              className = "android.widget.Button",
+              isClickable = true,
+              bounds = Rect(100, 1800, 980, 1940),
+            ),
+          ),
+      )
+    assertNull(handler.detectOffer(rewardBanner))
+
+    val instructionalBanner =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "₹350"),
+            UiNodeSnapshot(
+              text = "Accept 5 more orders today to earn bonus",
+              isClickable = false,
+              bounds = Rect(60, 400, 1020, 480),
+            ),
+          ),
+      )
+    assertNull(handler.detectOffer(instructionalBanner))
+  }
+
+  @Test
+  fun `porter view-id slider and yatri bengali slider work while unsafe reject view-ids are ignored`() {
+    val porter = PlatformHandlerRegistry.forPlatform(PlatformType.PORTER_PARTNER)
+    val porterSliderIdTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Tata Ace"),
+            UiNodeSnapshot(text = "₹2,450"),
+            UiNodeSnapshot(text = "Pickup: 3.0 km"),
+            UiNodeSnapshot(
+              viewIdResourceName = "com.theporter.android.driverapp:id/swipe_accept",
+              isClickable = true,
+              bounds = Rect(60, 1800, 1020, 1960),
+            ),
+          ),
+      )
+    val porterOffer = porter.detectOffer(porterSliderIdTree)
+    assertNotNull(porterOffer)
+    assertEquals(2450.0, porterOffer!!.fareInr, 0.01)
+    assertTrue(porter.findAcceptAction(porterSliderIdTree) is AcceptActionTarget.SlideGesture)
+
+    val yatri = PlatformHandlerRegistry.forPlatform(PlatformType.YATRI_SATHI)
+    val yatriBengaliSlider =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "AC Cab"),
+            UiNodeSnapshot(text = "₹310"),
+            UiNodeSnapshot(text = "Drop: 12.0 km"),
+            UiNodeSnapshot(
+              className = "android.widget.FrameLayout",
+              isClickable = true,
+              bounds = Rect(60, 1780, 1020, 1940),
+              children =
+                listOf(
+                  UiNodeSnapshot(
+                    text = "গ্রহণ করতে স্লাইড করুন",
+                    isClickable = false,
+                    bounds = Rect(300, 1820, 780, 1900),
+                  ),
+                ),
+            ),
+          ),
+      )
+    assertNotNull(yatri.detectOffer(yatriBengaliSlider))
+    assertTrue(yatri.findAcceptAction(yatriBengaliSlider) is AcceptActionTarget.SlideGesture)
+
+    val unsafeRejectIdTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike"),
+            UiNodeSnapshot(text = "₹180"),
+            UiNodeSnapshot(
+              viewIdResourceName = "com.rapido.rider:id/btn_reject_accept",
+              isClickable = true,
+              bounds = Rect(90, 1820, 990, 1960),
+            ),
+          ),
+      )
+    val rapido = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
+    assertNull(rapido.findAcceptAction(unsafeRejectIdTree))
+    assertNull(rapido.detectOffer(unsafeRejectIdTree))
+  }
 }

@@ -10,36 +10,49 @@ class YatriSathiHandler : PlatformAutomationHandler {
   override val platform: PlatformType = PlatformType.YATRI_SATHI
   override val supportedPackageNames: Set<String> = platform.packageNames
 
-  private val offerCues =
-    listOf(
-      "accept",
-      "slide to accept",
-      "swipe to accept",
-      "drag to accept",
-      "yatri sathi",
-      "jatri sathi",
-      "pickup",
-      "drop",
-      "estimate",
-      "fare",
-      "away",
-      "ride request",
-      "rs",
-      "₹",
-    )
   private val buttonLabels =
     listOf(
       "Accept",
       "Accept Ride",
+      "Accept Trip",
+      "Accept Request",
       "Click to Accept",
       "Tap to Accept",
       "Accept Now",
+      "Confirm Ride",
       "গ্রহণ করুন",
       "স্বীকার করুন",
       "स्वीकार करें",
     )
   private val sliderLabels =
-    listOf("Slide to Accept", "Swipe to Accept", "Drag to Accept", "Slide right to accept", "Swipe right", "Slide right")
+    listOf(
+      "Slide to Accept",
+      "Swipe to Accept",
+      "Drag to Accept",
+      "Slide right to accept",
+      "Swipe right to accept",
+      "Swipe to accept ride",
+      "Slide to accept ride",
+      "Swipe right",
+      "Slide right",
+      "Swipe >>>",
+      "Slide >>>",
+      "গ্রহণ করতে স্লাইড",
+    )
+  private val acceptViewIdKeywords =
+    listOf(
+      "accept_btn",
+      "btn_accept",
+      "accept_button",
+      "button_accept",
+      "accept_ride",
+      "ride_accept",
+      "swipe_accept",
+      "slide_accept",
+      "slider_accept",
+      "accept_layout",
+      "accept_container",
+    )
   private val bookingKeywords =
     listOf("AC Cab", "Non-AC Cab", "Non AC Cab", "Auto", "Cab", "Mini", "Sedan", "XL", "Bike", "Heritage", "Book Auto")
   private val activeRideCues =
@@ -49,6 +62,7 @@ class YatriSathiHandler : PlatformAutomationHandler {
       "navigate",
       "start ride",
       "ride started",
+      "ride accepted",
       "enter otp",
       "verify otp",
       "call customer",
@@ -65,6 +79,7 @@ class YatriSathiHandler : PlatformAutomationHandler {
       "ready for rides",
       "you are online",
       "you're online",
+      "you are offline",
       "ride completed",
       "trip completed",
       "trip summary",
@@ -79,17 +94,18 @@ class YatriSathiHandler : PlatformAutomationHandler {
       "already accepted",
       "no longer available",
       "cancelled",
+      "expired",
     )
 
   override fun detectOffer(root: UiNodeSnapshot): RideOffer? {
     val lines = root.allVisibleTexts()
     if (lines.isEmpty()) return null
 
-    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && findAcceptAction(root) == null) {
+    val action = findAcceptAction(root) ?: return null
+    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && action is AcceptActionTarget.PendingDelayed) {
       return null
     }
 
-    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Yatri Ride")
@@ -109,6 +125,7 @@ class YatriSathiHandler : PlatformAutomationHandler {
       root = root,
       buttonLabels = buttonLabels,
       sliderLabels = sliderLabels,
+      acceptViewIdKeywords = acceptViewIdKeywords,
     )
   }
 

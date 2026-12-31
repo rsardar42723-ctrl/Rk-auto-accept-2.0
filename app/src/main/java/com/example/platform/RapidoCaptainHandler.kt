@@ -10,35 +10,27 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
   override val platform: PlatformType = PlatformType.RAPIDO_CAPTAIN
   override val supportedPackageNames: Set<String> = platform.packageNames
 
-  private val offerCues =
-    listOf(
-      "accept",
-      "slide",
-      "swipe",
-      "pickup",
-      "drop",
-      "earning",
-      "rapido",
-      "ride request",
-      "order",
-      "away",
-      "min",
-      "km",
-      "cash",
-      "rs",
-      "₹",
-    )
   private val buttonLabels =
     listOf(
       "Accept",
       "Accept Ride",
       "Accept Order",
       "Accept Request",
+      "Accept Trip",
       "Tap to Accept",
       "Click to Accept",
       "Accept & Go",
+      "Accept Now",
+      "Claim Order",
+      "Claim Ride",
+      "Grab Order",
+      "Grab Ride",
+      "Take Order",
+      "Take Ride",
       "स्वीकार करें",
+      "एक्सेप्ट",
       "গ্রহণ করুন",
+      "স্বীকার করুন",
     )
   private val sliderLabels =
     listOf(
@@ -46,13 +38,47 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "Swipe to Accept",
       "Drag to Accept",
       "Slide Right to Accept",
+      "Swipe right to accept",
       "Swipe right",
       "Slide right",
+      "Drag right",
       "Swipe to accept order",
+      "Slide to accept order",
+      "Swipe to accept ride",
       "Slide to accept ride",
+      "Slide to go",
+      "Swipe to go",
+      "Swipe >>>",
+      "Slide >>>",
+      "स्वीकार करने के लिए स्वाइप",
+      "গ্রহণ করতে স্লাইড",
+    )
+  private val acceptViewIdKeywords =
+    listOf(
+      "accept_btn",
+      "btn_accept",
+      "accept_button",
+      "button_accept",
+      "accept_order",
+      "order_accept",
+      "accept_ride",
+      "ride_accept",
+      "swipe_accept",
+      "slide_accept",
+      "slider_accept",
+      "iv_accept",
+      "ll_accept",
+      "fl_accept",
+      "accept_container",
+      "accept_layout",
+      "accept_timer",
     )
   private val bookingKeywords =
-    listOf("Bike Lite", "Bike Boost", "Bike", "Auto Pet", "Auto", "Cab Economy", "Cab Premium", "Cab", "Parcel", "Delivery", "Flash", "Metro", "Pink", "Scooter")
+    listOf(
+      "Bike Lite", "Bike Boost", "Bike Taxi", "Bike", "Auto Pet", "Auto",
+      "Cab Economy", "Cab Premium", "Cab AC", "Cab", "Parcel", "Delivery",
+      "Flash", "Metro", "Pink", "Scooter", "Captain",
+    )
   private val activeRideCues =
     listOf(
       "reached pickup",
@@ -69,21 +95,30 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "end ride",
       "complete ride",
       "collect cash",
+      "order accepted",
+      "ride accepted",
+      "on the way",
     )
   private val idleOrCompletedCues =
     listOf(
       "you are online",
       "you're online",
+      "you are on duty",
+      "you are offline",
       "looking for orders",
       "searching for rides",
       "waiting for orders",
+      "waiting for ride",
+      "looking for rides",
       "ride completed",
       "trip completed",
       "order completed",
+      "order summary",
       "rate customer",
       "on duty",
       "duty on",
       "go online",
+      "no orders",
     )
   private val expiredCues =
     listOf(
@@ -93,17 +128,18 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       "already accepted",
       "no longer available",
       "cancelled",
+      "order lost",
     )
 
   override fun detectOffer(root: UiNodeSnapshot): RideOffer? {
     val lines = root.allVisibleTexts()
     if (lines.isEmpty()) return null
 
-    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && findAcceptAction(root) == null) {
+    val action = findAcceptAction(root) ?: return null
+    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && action is AcceptActionTarget.PendingDelayed) {
       return null
     }
 
-    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Rapido Ride")
@@ -123,6 +159,7 @@ class RapidoCaptainHandler : PlatformAutomationHandler {
       root = root,
       buttonLabels = buttonLabels,
       sliderLabels = sliderLabels,
+      acceptViewIdKeywords = acceptViewIdKeywords,
     )
   }
 

@@ -10,23 +10,52 @@ class PorterPartnerHandler : PlatformAutomationHandler {
   override val platform: PlatformType = PlatformType.PORTER_PARTNER
   override val supportedPackageNames: Set<String> = platform.packageNames
 
-  private val offerCues =
-    listOf(
-      "accept order",
-      "accept booking",
-      "swipe to accept",
-      "slide to accept",
-      "pickup",
-      "drop",
-      "loading",
-      "order",
-    )
   private val buttonLabels =
-    listOf("Accept Order", "Accept Booking", "Accept Trip", "Accept", "Accept & Start", "Accept Now")
+    listOf(
+      "Accept Order",
+      "Accept Booking",
+      "Accept Trip",
+      "Accept Delivery",
+      "Accept",
+      "Accept & Start",
+      "Accept Now",
+      "Tap to Accept",
+      "Take Order",
+      "स्वीकार करें",
+      "গ্রহণ করুন",
+      "স্বীকার করুন",
+    )
   private val sliderLabels =
-    listOf("Swipe to Accept", "Slide to Accept", "Swipe right to accept", "Swipe to accept order", "Slide right")
+    listOf(
+      "Swipe to Accept",
+      "Slide to Accept",
+      "Swipe right to accept",
+      "Slide right to accept",
+      "Swipe to accept order",
+      "Slide to accept order",
+      "Swipe to accept booking",
+      "Drag to Accept",
+      "Swipe right",
+      "Slide right",
+      "Swipe >>>",
+      "Slide >>>",
+    )
+  private val acceptViewIdKeywords =
+    listOf(
+      "accept_btn",
+      "btn_accept",
+      "accept_button",
+      "button_accept",
+      "accept_order",
+      "order_accept",
+      "swipe_accept",
+      "slide_accept",
+      "slider_accept",
+      "accept_layout",
+      "accept_container",
+    )
   private val bookingKeywords =
-    listOf("2 Wheeler", "3 Wheeler", "Mini Truck", "Tata Ace", "Pickup 8ft", "Eeco", "Champion")
+    listOf("2 Wheeler", "3 Wheeler", "Mini Truck", "Tata Ace", "Pickup 8ft", "Eeco", "Champion", "Bolero", "Truck")
   private val activeRideCues =
     listOf(
       "reached pickup",
@@ -38,6 +67,7 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       "drop details",
       "start trip",
       "order accepted",
+      "booking accepted",
       "verify otp",
       "enter otp",
       "loading",
@@ -60,7 +90,9 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       "duty on",
       "you are online",
       "you're online",
+      "you are offline",
       "no active orders",
+      "go online",
     )
   private val expiredCues =
     listOf(
@@ -69,17 +101,19 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       "order missed",
       "no longer available",
       "cancelled",
+      "expired",
+      "missed",
     )
 
   override fun detectOffer(root: UiNodeSnapshot): RideOffer? {
     val lines = root.allVisibleTexts()
     if (lines.isEmpty()) return null
 
-    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && findAcceptAction(root) == null) {
+    val action = findAcceptAction(root) ?: return null
+    if (PlatformParsingUtils.containsAnyCue(lines, activeRideCues) != null && action is AcceptActionTarget.PendingDelayed) {
       return null
     }
 
-    val action = findAcceptAction(root) ?: return null
     val fare = PlatformParsingUtils.extractFareInr(lines) ?: return null
     val (pickupKm, tripKm) = PlatformParsingUtils.extractPickupAndTripDistances(lines)
     val bookingType = PlatformParsingUtils.detectBookingType(lines, bookingKeywords, fallback = "Delivery")
@@ -99,6 +133,7 @@ class PorterPartnerHandler : PlatformAutomationHandler {
       root = root,
       buttonLabels = buttonLabels,
       sliderLabels = sliderLabels,
+      acceptViewIdKeywords = acceptViewIdKeywords,
     )
   }
 
