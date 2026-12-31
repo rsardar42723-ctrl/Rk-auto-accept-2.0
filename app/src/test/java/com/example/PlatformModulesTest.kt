@@ -537,4 +537,122 @@ class PlatformModulesTest {
     assertNull(rapido.findAcceptAction(unsafeRejectIdTree))
     assertNull(rapido.detectOffer(unsafeRejectIdTree))
   }
+
+  @Test
+  fun `ola handles camelCase view-ids, slash-dash fares, arrow sliders, and rejects non-driver ola apps`() {
+    val ola = PlatformHandlerRegistry.forPlatform(PlatformType.OLA_DRIVER)
+
+    val camelIdTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Prime Sedan"),
+            UiNodeSnapshot(text = "Est. 185/-"),
+            UiNodeSnapshot(text = "1.3 km away"),
+            UiNodeSnapshot(
+              viewIdResourceName = "com.olacabs.oladriver:id/btnAccept",
+              isClickable = true,
+              bounds = Rect(80, 1800, 1000, 1940),
+            ),
+          ),
+      )
+    val camelOffer = ola.detectOffer(camelIdTree)
+    assertNotNull(camelOffer)
+    assertEquals(185.0, camelOffer!!.fareInr, 0.01)
+    assertEquals("Prime Sedan", camelOffer.bookingType)
+    assertTrue(ola.findAcceptAction(camelIdTree) is AcceptActionTarget.ClickNode)
+
+    val arrowSliderTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Mini"),
+            UiNodeSnapshot(text = "₹180 - ₹210"),
+            UiNodeSnapshot(text = "Drop: 8.0 km"),
+            UiNodeSnapshot(
+              className = "android.widget.FrameLayout",
+              isClickable = true,
+              bounds = Rect(60, 1780, 1020, 1940),
+              children =
+                listOf(
+                  UiNodeSnapshot(
+                    text = "Swipe →",
+                    isClickable = false,
+                    bounds = Rect(360, 1820, 720, 1900),
+                  ),
+                ),
+            ),
+          ),
+      )
+    assertNotNull(ola.detectOffer(arrowSliderTree))
+    assertTrue(ola.findAcceptAction(arrowSliderTree) is AcceptActionTarget.SlideGesture)
+
+    assertEquals(PlatformType.OLA_DRIVER, PlatformHandlerRegistry.forPackageName("com.olacabs.partner")?.platform)
+    assertEquals(PlatformType.OLA_DRIVER, PlatformHandlerRegistry.forPackageName("com.ola.driver")?.platform)
+    assertNull(PlatformHandlerRegistry.forPackageName("com.ola.electric"))
+    assertNull(PlatformHandlerRegistry.forPackageName("com.olacabs.customer"))
+  }
+
+  @Test
+  fun `rapido parses indic digits and nbsp fares, slides seekbar-wrapped accept, and ignores accepted stats`() {
+    val rapido = PlatformHandlerRegistry.forPlatform(PlatformType.RAPIDO_CAPTAIN)
+
+    val indicFareTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Bike"),
+            UiNodeSnapshot(text = "₹१४५"),
+            UiNodeSnapshot(text = "Pickup: १.२ km"),
+            UiNodeSnapshot(
+              className = "android.widget.SeekBar",
+              isClickable = true,
+              bounds = Rect(60, 1800, 1020, 1940),
+              children =
+                listOf(
+                  UiNodeSnapshot(
+                    text = "Accept",
+                    isClickable = false,
+                    bounds = Rect(360, 1830, 720, 1910),
+                  ),
+                ),
+            ),
+          ),
+      )
+    val indicOffer = rapido.detectOffer(indicFareTree)
+    assertNotNull(indicOffer)
+    assertEquals(145.0, indicOffer!!.fareInr, 0.01)
+    assertEquals(1.2, indicOffer.pickupDistanceKm ?: 0.0, 0.01)
+    assertTrue(rapido.findAcceptAction(indicFareTree) is AcceptActionTarget.SlideGesture)
+
+    val nbspFareTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "Auto"),
+            UiNodeSnapshot(text = "₹\u00A0120"),
+            UiNodeSnapshot(
+              viewIdResourceName = "com.rapido.rider:id/accept",
+              isClickable = true,
+              bounds = Rect(80, 1800, 1000, 1940),
+            ),
+          ),
+      )
+    assertEquals(120.0, rapido.detectOffer(nbspFareTree)?.fareInr ?: 0.0, 0.01)
+
+    val statViewTree =
+      UiNodeSnapshot(
+        children =
+          listOf(
+            UiNodeSnapshot(text = "₹900"),
+            UiNodeSnapshot(
+              text = "12",
+              viewIdResourceName = "com.rapido.rider:id/tv_rides_accepted",
+              isClickable = true,
+              bounds = Rect(80, 400, 500, 500),
+            ),
+          ),
+      )
+    assertNull(rapido.detectOffer(statViewTree))
+  }
 }

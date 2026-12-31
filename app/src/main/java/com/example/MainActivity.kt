@@ -298,6 +298,7 @@ fun RkNormalUserContent(
   val tripLockState by viewModel.tripLockState.collectAsStateWithLifecycle()
   val permissions by viewModel.permissions.collectAsStateWithLifecycle()
   val lastError by viewModel.lastError.collectAsStateWithLifecycle()
+  val lastDiagnostic by viewModel.lastDiagnostic.collectAsStateWithLifecycle()
 
   var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
   var showPermissionPopup by rememberSaveable { mutableStateOf(false) }
@@ -477,6 +478,7 @@ fun RkNormalUserContent(
                 tripLockState = tripLockState,
                 permissions = permissions,
                 lastError = lastError,
+                lastDiagnostic = lastDiagnostic,
                 remotePolicy = remotePolicy,
                 broadcasts = broadcasts,
                 onToggleMaster = {

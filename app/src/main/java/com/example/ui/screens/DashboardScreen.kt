@@ -82,6 +82,7 @@ fun DashboardScreen(
   tripLockState: ActiveTripLockState,
   permissions: PermissionStatusSnapshot,
   lastError: String?,
+  lastDiagnostic: String? = null,
   remotePolicy: RemotePolicySnapshot = RemotePolicySnapshot(sessionAuthorized = true),
   broadcasts: List<BroadcastMessage> = emptyList(),
   onToggleMaster: () -> Unit,
@@ -276,6 +277,24 @@ fun DashboardScreen(
         status = status,
         onToggle = onToggleMaster,
       )
+    }
+
+    if (masterEnabled && !lastDiagnostic.isNullOrBlank()) {
+      item {
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("live_diagnostic_text"),
+          shape = RoundedCornerShape(10.dp),
+          color = ObsidianCardElevated,
+          border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.35f)),
+        ) {
+          Text(
+            text = "LIVE SCAN: $lastDiagnostic",
+            style = MaterialTheme.typography.labelSmall,
+            color = CyberCyan,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          )
+        }
+      }
     }
 
     item {

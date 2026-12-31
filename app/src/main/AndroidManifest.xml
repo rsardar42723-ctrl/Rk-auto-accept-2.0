@@ -22,6 +22,15 @@
         <package android:name="in.rapido.captain" />
         <package android:name="com.rapido.driver" />
         <package android:name="com.rapido.partner" />
+        <package android:name="com.olacabs.oladriver" />
+        <package android:name="com.olacabs.oladriver.beta" />
+        <package android:name="com.olacabs.driver" />
+        <package android:name="com.olacabs.partner" />
+        <package android:name="com.olacabs.operator" />
+        <package android:name="in.olacabs.oladriver" />
+        <package android:name="in.olacabs.driver" />
+        <package android:name="com.ola.driver" />
+        <package android:name="com.ola.partner" />
         <package android:name="com.theporter.android.driverapp" />
         <package android:name="com.porter.driver" />
         <package android:name="com.porter.partner" />

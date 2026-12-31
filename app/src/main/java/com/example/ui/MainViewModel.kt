@@ -41,6 +41,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val automationStatus: StateFlow<AutomationStatus> = repository.automationStatus
   val tripLockState: StateFlow<ActiveTripLockState> = repository.tripLockState
   val lastError: StateFlow<String?> = repository.lastError
+  val lastDiagnostic: StateFlow<String?> = repository.lastDiagnostic
   val routeState: StateFlow<DailyRouteState> = routeRepository.routeState
 
   private val _permissions = MutableStateFlow(PermissionChecker.inspect(appContext))

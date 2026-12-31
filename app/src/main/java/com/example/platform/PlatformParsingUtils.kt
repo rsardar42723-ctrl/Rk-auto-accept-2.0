@@ -10,10 +10,15 @@ internal object PlatformParsingUtils {
     Regex("""(?:₹|rs\.?|inr)\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
   private val trailingFareRegex =
     Regex("""(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?)\b""", RegexOption.IGNORE_CASE)
+  private val slashDashFareRegex =
+    Regex("""(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*/-""")
   private val bareAmountRegex =
     Regex("""^\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*$""")
   private val fareLabelKeywords =
-    listOf("earning", "earn", "fare", "payout", "total", "price", "amount", "estimate", "trip pay", "order value")
+    listOf(
+      "earning", "earn", "fare", "payout", "total", "price", "amount",
+      "estimate", "est.", "trip pay", "order value", "cash", "bill", "you get", "approx",
+    )
   private val minuteRegex =
     Regex("""\b\d+\s*mins?\b""", RegexOption.IGNORE_CASE)
   private val perKmSuffixRegex =
@@ -28,11 +33,28 @@ internal object PlatformParsingUtils {
     listOf(
       "reject", "decline", "cancel", "ignore", "skip", "close", "dismiss",
       "deny", "pass", "terms", "policy", "privacy", "back", "help", "call", "chat", "map",
+      "accepted", "history", "earned", "earning", "wallet", "stats", "header", "title", "count",
     )
 
+  private fun normalizeForParsing(text: String): String {
+    if (text.isEmpty()) return text
+    val sb = StringBuilder(text.length)
+    for (ch in text) {
+      when {
+        ch == '\u00A0' || ch == '\u2007' || ch == '\u202F' -> sb.append(' ')
+        ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' -> Unit
+        ch in '\u0966'..'\u096F' -> sb.append(('0'.code + (ch.code - 0x0966)).toChar()) // Devanagari
+        ch in '\u09E6'..'\u09EF' -> sb.append(('0'.code + (ch.code - 0x09E6)).toChar()) // Bengali
+        else -> sb.append(ch)
+      }
+    }
+    return sb.toString()
+  }
+
   fun extractFareInr(lines: List<String>): Double? {
+    val normalizedLines = lines.map { normalizeForParsing(it) }
     val candidates = mutableListOf<Double>()
-    val expanded = expandAdjacentTokens(lines)
+    val expanded = expandAdjacentTokens(normalizedLines)
     for (line in expanded) {
       fareRegex.findAll(line).forEach { match ->
         val suffix = line.substring(match.range.last + 1)
@@ -50,11 +72,19 @@ internal object PlatformParsingUtils {
           if (value > 0.0) candidates.add(value)
         }
       }
+      slashDashFareRegex.findAll(line).forEach { match ->
+        val suffix = line.substring(match.range.last + 1)
+        if (perKmSuffixRegex.containsMatchIn(suffix)) return@forEach
+        val raw = match.groupValues[1].replace(",", "")
+        raw.toDoubleOrNull()?.let { value ->
+          if (value >= 10.0) candidates.add(value)
+        }
+      }
     }
     candidates.maxOrNull()?.let { return it }
 
     // Fallback when the ₹ symbol is rendered as an icon/ImageView instead of text
-    return extractFareNearLabel(lines)
+    return extractFareNearLabel(normalizedLines)
   }
 
   private fun extractFareNearLabel(lines: List<String>): Double? {
@@ -67,13 +97,13 @@ internal object PlatformParsingUtils {
       val next = lines.getOrNull(i + 1)
       if (next != null && !containsUnitSuffix(next)) {
         bareAmountRegex.find(next)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.let { value ->
-          if (value in 15.0..50000.0) candidates.add(value)
+          if (value in 10.0..50000.0) candidates.add(value)
         }
       }
       val prev = lines.getOrNull(i - 1)
       if (prev != null && !containsUnitSuffix(prev)) {
         bareAmountRegex.find(prev)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.let { value ->
-          if (value in 15.0..50000.0) candidates.add(value)
+          if (value in 10.0..50000.0) candidates.add(value)
         }
       }
     }
@@ -126,11 +156,12 @@ internal object PlatformParsingUtils {
   }
 
   fun extractPickupAndTripDistances(lines: List<String>): Pair<Double?, Double?> {
+    val normalizedLines = lines.map { normalizeForParsing(it) }
     var pickupKm: Double? = null
     var tripKm: Double? = null
 
     val segments =
-      lines.flatMap { line ->
+      normalizedLines.flatMap { line ->
         line.split('|', '•', '·', '\n', ',')
       }
 
@@ -144,16 +175,16 @@ internal object PlatformParsingUtils {
     }
 
     // Also pair adjacent nodes where label and distance are separate TextViews (e.g. "Pickup" then "1.4 km")
-    if ((pickupKm == null || tripKm == null) && lines.size >= 2) {
-      for (i in 0 until lines.size - 1) {
-        val currentLower = lines[i].lowercase(Locale.US).trim()
+    if ((pickupKm == null || tripKm == null) && normalizedLines.size >= 2) {
+      for (i in 0 until normalizedLines.size - 1) {
+        val currentLower = normalizedLines[i].lowercase(Locale.US).trim()
         if (currentLower.length > 18 ||
           minuteRegex.containsMatchIn(currentLower) ||
           extractDistanceKmFromText(currentLower) != null
         ) {
           continue
         }
-        val nextDist = extractDistanceKmFromText(lines[i + 1]) ?: continue
+        val nextDist = extractDistanceKmFromText(normalizedLines[i + 1]) ?: continue
         when {
           isPickupKeyword(currentLower) && pickupKm == null -> pickupKm = nextDist
           isTripKeyword(currentLower) && tripKm == null -> tripKm = nextDist
@@ -162,11 +193,11 @@ internal object PlatformParsingUtils {
     }
 
     if (pickupKm == null || tripKm == null) {
-      val allDistances = extractAllDistancesKm(lines)
-      val firstKmIndex = lines.indexOfFirst { extractDistanceKmFromText(it) != null }
+      val allDistances = extractAllDistancesKm(normalizedLines)
+      val firstKmIndex = normalizedLines.indexOfFirst { extractDistanceKmFromText(it) != null }
       val hasEarlierMinuteOnlyLine =
         firstKmIndex > 0 &&
-          lines
+          normalizedLines
             .take(firstKmIndex)
             .any { minuteRegex.containsMatchIn(it) && extractDistanceKmFromText(it) == null }
 
@@ -282,6 +313,19 @@ internal object PlatformParsingUtils {
       val isShortActionLabel = label.length <= 24
       val hasTappableBounds = isShortActionLabel && !node.bounds.isEmpty && node.bounds.width() > 20 && node.bounds.height() > 20
       if (node.isClickable || isButtonClass || anyClickableAncestor != null || hasTappableBounds) {
+        val isWrappedInSeekBar =
+          sliderLabels.isNotEmpty() &&
+            (node.className?.contains("SeekBar", ignoreCase = true) == true ||
+              ancestors.takeLast(3).any { it.className?.contains("SeekBar", ignoreCase = true) == true })
+        if (isWrappedInSeekBar) {
+          val trackBounds = resolveSliderTrackBounds(node, ancestors)
+          if (!trackBounds.isEmpty && trackBounds.width() >= 220 && trackBounds.height() in 36..420) {
+            if (!node.isEnabled && !ancestors.any { it.isClickable && it.isEnabled }) {
+              return AcceptActionTarget.PendingDelayed("Slider \"$label\" is not enabled yet")
+            }
+            return buildSlideGesture(trackBounds, label)
+          }
+        }
         val effectiveNode =
           when {
             node.isClickable -> node
@@ -310,7 +354,9 @@ internal object PlatformParsingUtils {
         if (unsafeViewIdWords.any { resName.contains(it) }) continue
         val label = nodeLabel(node)
         if (label != null && containsUnsafeWord(label)) continue
-        val matchedId = acceptViewIdKeywords.any { resName.contains(it) }
+        val matchedId =
+          resName == "accept" ||
+            acceptViewIdKeywords.any { resName.contains(it) }
         if (!matchedId) continue
 
         val isSliderId =

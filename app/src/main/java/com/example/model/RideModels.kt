@@ -42,8 +42,14 @@ enum class PlatformType(
     packageNames =
       setOf(
         "com.olacabs.oladriver",
+        "com.olacabs.oladriver.beta",
         "com.olacabs.driver",
+        "com.olacabs.partner",
+        "com.olacabs.operator",
+        "in.olacabs.oladriver",
         "in.olacabs.driver",
+        "com.ola.driver",
+        "com.ola.partner",
       ),
   ),
   YATRI_SATHI(
@@ -73,7 +79,11 @@ enum class PlatformType(
         normalized.contains("porter") &&
           (normalized.contains("driver") || normalized.contains("partner") || normalized.contains("pilot")) ->
           PORTER_PARTNER
-        normalized.contains("olacabs") && normalized.contains("driver") -> OLA_DRIVER
+        (normalized.contains("olacabs") || normalized.startsWith("com.ola.") || normalized.startsWith("in.ola.")) &&
+          !normalized.contains("electric") &&
+          !normalized.contains("money") &&
+          (normalized.contains("driver") || normalized.contains("partner") || normalized.contains("operator")) ->
+          OLA_DRIVER
         normalized.contains("rapido") &&
           (normalized.contains("rider") ||
             normalized.contains("captain") ||

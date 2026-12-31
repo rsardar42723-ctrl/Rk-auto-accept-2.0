@@ -213,9 +213,10 @@ class FilterAndRepositoryTest {
 
     val upgradedRepo = SettingsRepository(context)
     val enabled = upgradedRepo.filterConfig.value.enabledPlatforms
-    assertEquals(3, enabled.size)
+    assertEquals(4, enabled.size)
     assertTrue(PlatformType.PORTER_PARTNER in enabled)
     assertTrue(PlatformType.RAPIDO_CAPTAIN in enabled)
+    assertTrue(PlatformType.OLA_DRIVER in enabled)
     assertTrue(PlatformType.YATRI_SATHI in enabled)
     assertFalse(upgradedRepo.isTripLockBlockingOffers())
   }

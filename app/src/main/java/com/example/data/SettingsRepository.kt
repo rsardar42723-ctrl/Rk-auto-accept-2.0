@@ -47,6 +47,9 @@ class SettingsRepository(
   private val _lastError = MutableStateFlow<String?>(null)
   val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+  private val _lastDiagnostic = MutableStateFlow<String?>(null)
+  val lastDiagnostic: StateFlow<String?> = _lastDiagnostic.asStateFlow()
+
   private fun loadFilterConfig(): RideFilterConfig {
     val allPlatformNames = PlatformType.entries.map { it.name }.toSet()
     val rawPlatforms =
@@ -211,6 +214,7 @@ class SettingsRepository(
     if (!enabled) {
       unlockActiveTrip()
       _automationStatus.value = AutomationStatus.STANDBY
+      _lastDiagnostic.value = null
     } else if (_automationStatus.value == AutomationStatus.STANDBY) {
       _automationStatus.value =
         if (isTripLockBlockingOffers()) AutomationStatus.TRIP_LOCKED else AutomationStatus.ACTIVE_MONITORING
@@ -220,6 +224,10 @@ class SettingsRepository(
   fun updateStatus(status: AutomationStatus, errorMessage: String? = null) {
     _automationStatus.value = status
     _lastError.value = errorMessage
+  }
+
+  fun updateDiagnostic(message: String?) {
+    _lastDiagnostic.value = message
   }
 
   fun recordAcceptedRide(fareInr: Double) {

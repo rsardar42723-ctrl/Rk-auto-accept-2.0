@@ -173,6 +173,11 @@ class SessionViewModel(
         userProfileState,
         globalConfigState,
       ) { online, user, profileUi, configUi ->
+        val stillLoading =
+          online && user != null && (profileUi is UiState.Loading || configUi is UiState.Loading)
+        if (stillLoading) {
+          return@combine null
+        }
         val profile = (profileUi as? UiState.Success)?.data
         val config = (configUi as? UiState.Success)?.data ?: AppConfig()
         val authorized =
@@ -192,6 +197,7 @@ class SessionViewModel(
           broadcastsEnabled = config.broadcastsEnabled,
         )
       }.collect { nextPolicy ->
+        if (nextPolicy == null) return@collect
         remoteControl.updatePolicy(
           sessionAuthorized = nextPolicy.sessionAuthorized,
           userBlocked = nextPolicy.userBlocked,
